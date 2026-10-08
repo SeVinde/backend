@@ -31,10 +31,13 @@ func Register(api *gin.RouterGroup, deps app.Deps) {
 	g.GET("/me/listings", required, h.myListings)
 	g.GET("/me/stats", required, h.myStats)
 	g.GET("/me/transactions", required, h.myTransactions)
+	g.GET("/me/blocks", required, h.myBlocks)
 	g.GET("/:id", h.profile)
 	g.GET("/:id/listings", optional, h.listings)
 	g.GET("/:id/reviews", h.reviews)
 	g.POST("/:id/reviews", required, h.createReview)
+	g.POST("/:id/block", required, h.blockUser)
+	g.DELETE("/:id/block", required, h.unblockUser)
 }
 
 type handler struct{ deps app.Deps }

@@ -28,7 +28,13 @@ func Run(gdb *gorm.DB, cfg *config.Config) error {
 		return err
 	}
 	log.Printf("seed: %d categories", n)
-	return seedListings(gdb, cfg, users)
+	if _, err := seedPages(gdb); err != nil {
+		return err
+	}
+	if err := seedListings(gdb, cfg, users); err != nil {
+		return err
+	}
+	return seedConversations(gdb, users)
 }
 
 type demoUser struct {

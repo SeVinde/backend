@@ -16,6 +16,7 @@ import (
 
 	"sevinde/internal/geo"
 	"sevinde/internal/handlers/categories"
+	"sevinde/internal/jobs"
 	"sevinde/internal/models"
 )
 
@@ -320,10 +321,11 @@ func Count(db *gorm.DB, f Filters) (int64, error) {
 
 // ExpireDue marks active listings whose expires_at has passed as expired.
 // Called lazily before reads.
+// The owner gets the same "listing" notification as from the periodic job
+// (jobs.ExpireDue), so lazily expired listings are not missed by it.
 func ExpireDue(db *gorm.DB) error {
-	return db.Model(&models.Listing{}).
-		Where("status = ? AND expires_at IS NOT NULL AND expires_at < ?", models.ListingStatusActive, time.Now().UTC()).
-		UpdateColumn("status", models.ListingStatusExpired).Error
+	_, err := jobs.ExpireDue(db, time.Now().UTC())
+	return err
 }
 
 // ---- query string parsing ---------------------------------------------------

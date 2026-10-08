@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"sevinde/internal/auth"
+	"sevinde/internal/blocks"
 	"sevinde/internal/httpx"
 	"sevinde/internal/models"
 	"sevinde/internal/serialize"
@@ -16,7 +17,9 @@ import (
 // visibleTo restricts conversations to those uid participates in. The seller
 // only sees conversations where the buyer actually wrote something (an empty
 // conversation opened by a buyer stays private to the buyer).
+// Conversations with users blocked by uid are hidden.
 func visibleTo(q *gorm.DB, uid uint, role string) *gorm.DB {
+	q = notBlocked(q, uid)
 	switch role {
 	case "buy":
 		return q.Where("buyer_id = ?", uid)
@@ -25,6 +28,13 @@ func visibleTo(q *gorm.DB, uid uint, role string) *gorm.DB {
 	default:
 		return q.Where("buyer_id = ? OR (seller_id = ? AND last_message_at IS NOT NULL)", uid, uid)
 	}
+}
+
+// notBlocked hides the conversations whose other participant was blocked by
+// uid (uid itself can never be in user_blocks.blocked_id for its own rows).
+func notBlocked(q *gorm.DB, uid uint) *gorm.DB {
+	sub := blocks.BlockedBy(q.Session(&gorm.Session{NewDB: true}), uid)
+	return q.Where("buyer_id NOT IN (?) AND seller_id NOT IN (?)", sub, sub)
 }
 
 // listConversations: GET /conversations?role=buy|sell&page&per_page →
@@ -94,10 +104,11 @@ func (h *handler) listConversations(c *gin.Context) {
 	var counts struct {
 		Buy, Sell, BuyUnread, SellUnread int64
 	}
-	db.Model(&models.Conversation{}).Where("buyer_id = ?", uid).Count(&counts.Buy)
-	db.Model(&models.Conversation{}).Where("seller_id = ? AND last_message_at IS NOT NULL", uid).Count(&counts.Sell)
-	db.Model(&models.Conversation{}).Where("buyer_id = ? AND buyer_unread > 0", uid).Count(&counts.BuyUnread)
-	db.Model(&models.Conversation{}).Where("seller_id = ? AND seller_unread > 0 AND last_message_at IS NOT NULL", uid).Count(&counts.SellUnread)
+	convs0 := func() *gorm.DB { return notBlocked(db.Model(&models.Conversation{}), uid) }
+	convs0().Where("buyer_id = ?", uid).Count(&counts.Buy)
+	convs0().Where("seller_id = ? AND last_message_at IS NOT NULL", uid).Count(&counts.Sell)
+	convs0().Where("buyer_id = ? AND buyer_unread > 0", uid).Count(&counts.BuyUnread)
+	convs0().Where("seller_id = ? AND seller_unread > 0 AND last_message_at IS NOT NULL", uid).Count(&counts.SellUnread)
 
 	resp := httpx.Paged(items, total, page, perPage)
 	resp["counts"] = gin.H{
@@ -132,6 +143,10 @@ func (h *handler) createConversation(c *gin.Context) {
 	}
 	if listing.UserID == uid {
 		httpx.ValidationError(c, map[string]string{"listing_id": "Nu poți deschide o conversație cu propriul anunț"})
+		return
+	}
+	if blocks.Exists(db, uid, listing.UserID) {
+		blocks.Abort(c)
 		return
 	}
 

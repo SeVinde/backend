@@ -4,7 +4,6 @@ package chat
 
 import (
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -12,6 +11,8 @@ import (
 
 	"sevinde/internal/app"
 	"sevinde/internal/auth"
+	"sevinde/internal/blocks"
+	"sevinde/internal/chatcore"
 	"sevinde/internal/httpx"
 	"sevinde/internal/models"
 	"sevinde/internal/serialize"
@@ -20,7 +21,7 @@ import (
 // Limits.
 const (
 	MaxMessageRunes  = 2000
-	PreviewRunes     = 120
+	PreviewRunes     = chatcore.PreviewRunes
 	DefaultPageLimit = 50
 	MaxPageLimit     = 100
 )
@@ -79,6 +80,20 @@ func (h *handler) loadConversation(c *gin.Context, db *gorm.DB, id uint) *models
 	return &conv
 }
 
+// notBlockedConversation is participantConversation plus a 403 "blocked"
+// when the two participants blocked each other (either direction).
+func (h *handler) notBlockedConversation(c *gin.Context, db *gorm.DB) *models.Conversation {
+	conv := h.participantConversation(c, db)
+	if conv == nil {
+		return nil
+	}
+	if blocks.Exists(db, conv.BuyerID, conv.SellerID) {
+		blocks.Abort(c)
+		return nil
+	}
+	return conv
+}
+
 // participantConversation loads :id and checks the caller is buyer or seller
 // (403 otherwise).
 func (h *handler) participantConversation(c *gin.Context, db *gorm.DB) *models.Conversation {
@@ -101,21 +116,12 @@ func isParticipant(conv *models.Conversation, uid uint) bool {
 	return uid != 0 && (conv.BuyerID == uid || conv.SellerID == uid)
 }
 
-// otherParticipant returns the id of the participant that is not uid.
-func otherParticipant(conv *models.Conversation, uid uint) uint {
-	if conv.BuyerID == uid {
-		return conv.SellerID
-	}
-	return conv.BuyerID
-}
-
-// participantName returns the display name of a participant.
-func participantName(conv *models.Conversation, uid uint) string {
-	if conv.BuyerID == uid {
-		return conv.Buyer.Name
-	}
-	return conv.Seller.Name
-}
+// Shared state transitions (internal/chatcore, also used by the seed).
+var (
+	otherParticipant = chatcore.OtherParticipant
+	participantName  = chatcore.ParticipantName
+	appendMessage    = chatcore.AppendMessage
+)
 
 // expirePending lazily marks pending offers whose expires_at has passed as
 // expired. scope restricts the offers (e.g. by conversation or user).
@@ -129,35 +135,6 @@ func expirePending(db *gorm.DB, scope func(*gorm.DB) *gorm.DB) error {
 
 func expireConversationOffers(db *gorm.DB, convID uint) error {
 	return expirePending(db, func(q *gorm.DB) *gorm.DB { return q.Where("conversation_id = ?", convID) })
-}
-
-// appendMessage stores msg in conv, updates last_message_at/preview and
-// increments the unread counter of recipientID (0 = nobody).
-func appendMessage(tx *gorm.DB, conv *models.Conversation, msg *models.Message, recipientID uint) error {
-	msg.ConversationID = conv.ID
-	if err := tx.Create(msg).Error; err != nil {
-		return err
-	}
-	at := msg.CreatedAt
-	updates := map[string]any{
-		"last_message_at":      at,
-		"last_message_preview": serialize.Truncate(strings.Join(strings.Fields(msg.Text), " "), PreviewRunes),
-	}
-	switch recipientID {
-	case 0:
-	case conv.BuyerID:
-		updates["buyer_unread"] = gorm.Expr("buyer_unread + 1")
-		conv.BuyerUnread++
-	case conv.SellerID:
-		updates["seller_unread"] = gorm.Expr("seller_unread + 1")
-		conv.SellerUnread++
-	}
-	if err := tx.Model(&models.Conversation{}).Where("id = ?", conv.ID).Updates(updates).Error; err != nil {
-		return err
-	}
-	conv.LastMessageAt = &at
-	conv.LastMessagePreview = updates["last_message_preview"].(string)
-	return nil
 }
 
 // conversationJSON serializes conv for viewer with its last message and last
@@ -179,5 +156,9 @@ func conversationJSON(db *gorm.DB, conv *models.Conversation, viewer uint, withS
 		ss := serialize.LoadUserStats(db, conv.SellerID)
 		stats = map[uint]*serialize.UserStats{conv.BuyerID: &bs, conv.SellerID: &ss}
 	}
-	return serialize.Conversation(conv, viewer, last, lastOffer, stats)
+	out := serialize.Conversation(conv, viewer, last, lastOffer, stats)
+	other := otherParticipant(conv, viewer)
+	out["is_blocked"] = blocks.Has(db, viewer, other)
+	out["blocked_by_other"] = blocks.Has(db, other, viewer)
+	return out
 }

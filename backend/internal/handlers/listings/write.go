@@ -212,6 +212,10 @@ func NewRef(db *gorm.DB) (string, error) {
 	return "", errors.New("listings: could not generate a unique ref")
 }
 
+// CodeEmailNotVerified is the error code of POST /listings when
+// REQUIRE_VERIFIED_EMAIL=true and the caller's e-mail is not verified (403).
+const CodeEmailNotVerified = "email_not_verified"
+
 // publish sets published_at (first time) and a fresh expires_at.
 func publish(l *models.Listing, now time.Time) {
 	if l.PublishedAt == nil {
@@ -223,6 +227,12 @@ func publish(l *models.Listing, now time.Time) {
 }
 
 func (h *handler) create(c *gin.Context) {
+	if h.deps.Cfg.RequireVerifiedEmail {
+		if u := auth.CurrentUser(c); u != nil && !u.EmailVerified {
+			httpx.Error(c, http.StatusForbidden, CodeEmailNotVerified, "Confirmă adresa de e-mail înainte de a publica un anunț")
+			return
+		}
+	}
 	var in listingInput
 	if !httpx.BindJSON(c, &in) {
 		return

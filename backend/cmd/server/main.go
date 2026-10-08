@@ -17,6 +17,8 @@ import (
 	"sevinde/internal/captcha"
 	"sevinde/internal/config"
 	"sevinde/internal/db"
+	"sevinde/internal/jobs"
+	"sevinde/internal/mailer"
 	"sevinde/internal/seed"
 	"sevinde/internal/server"
 	"sevinde/internal/storage"
@@ -54,6 +56,11 @@ func main() {
 		Cfg:     cfg,
 		Storage: st,
 		Captcha: captcha.NewGoogle(cfg.RecaptchaSecretKey, cfg.CaptchaEnabled),
+		Mailer: mailer.New(mailer.Config{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser,
+			Pass: cfg.SMTPPass, From: cfg.SMTPFrom}),
+	}
+	if cfg.SMTPHost == "" {
+		log.Println("mailer: SMTP_HOST is not set – e-mails are written to the log")
 	}
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -70,8 +77,18 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Listing expiry job: once at start, then every EXPIRY_JOB_INTERVAL (0 = off).
+	jobCtx, stopJobs := context.WithCancel(context.Background())
+	jobsDone := jobs.Start(jobCtx, gdb, cfg.ExpiryJobInterval)
+	if cfg.ExpiryJobInterval > 0 {
+		log.Printf("jobs: listing expiry every %s", cfg.ExpiryJobInterval)
+	}
+
 	<-ctx.Done()
 	log.Println("shutting down…")
+	stopJobs()
+	<-jobsDone
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {

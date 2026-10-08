@@ -47,6 +47,12 @@ Conturi seed: `admin@sevinde.ro` / `Admin123!` (rol admin) și `ioana|radu|andre
 | `ADMIN_DIR` | `""` | dacă e setat (ex. `../admin/dist`), SPA-ul admin e servit la `/admin` cu fallback la `index.html` (rute client); `/admin/assets/*` inexistente → 404, cele existente cu cache `immutable` |
 | `AUTH_RATE_LIMIT` | `10` | cereri `POST /auth/*` pe minut pe IP |
 | `SEED_ON_START` | `false` | `true` ⇒ serverul rulează seed-ul idempotent (`internal/seed`) după migrare, la fiecare pornire |
+| `SMTP_HOST` | `""` | server SMTP; gol ⇒ `mailer.LogMailer` (e-mailurile – coduri de verificare, resetări de parolă – apar doar în log) |
+| `SMTP_PORT` | `587` | `465` ⇒ TLS implicit; altfel STARTTLS (obligatoriu dacă `SMTP_USER` e setat – parola nu pleacă în clar) |
+| `SMTP_USER` / `SMTP_PASS` | `""` | autentificare PLAIN (opțională) |
+| `SMTP_FROM` | `SeVinde <no-reply@sevinde.ro>` | expeditorul |
+| `REQUIRE_VERIFIED_EMAIL` | `false` | `true` ⇒ `POST /listings` cere e-mail verificat (403 `email_not_verified`) |
+| `EXPIRY_JOB_INTERVAL` | `1h` | perioada jobului de expirare a anunțurilor (durată Go: `30m`, `2h`); `0` = dezactivat |
 
 ## Structură
 
@@ -54,7 +60,8 @@ Conturi seed: `admin@sevinde.ro` / `Admin123!` (rol admin) și `ioana|radu|andre
 cmd/server        pornește API-ul (graceful shutdown)
 cmd/seed          rulează seed-ul (internal/seed) o dată
 internal/seed     seed idempotent: admin + useri demo, categorii, 33 anunțuri cu imagini PNG generate, favorite, căutări salvate,
-                  recenzii, tranzacții, rapoarte; folosit și de server când SEED_ON_START=true
+                  recenzii, tranzacții, rapoarte, 5 conversații cu oferte + notificări (conversations.go, sărit dacă există
+                  conversații); folosit și de server când SEED_ON_START=true
 internal/app      Deps (DB, Cfg, Storage, Captcha) – NU importă handler-e
 internal/config   încărcare env (+ .env opțional)
 internal/db       Open(cfg), OpenSQLite(dsn, gcfg), AutoMigrate(db)
@@ -67,6 +74,11 @@ internal/storage  Storage + LocalStorage (jpg/png/webp, max 8 MB, nume uuid)
 internal/captcha  Verifier (Google siteverify) + Static (fake pentru teste)
 internal/geo      Haversine, BoundingBox, Cities (~44 orașe), FindCity
 internal/search   căutarea de anunțuri comună (GET /listings + saved searches): Filters, Apply, Find, Count, Label, ExpireDue
+internal/mailer    Mailer{Send(to, subject, text)}: SMTP (net/smtp, TLS/STARTTLS), LogMailer, Recorder (teste)
+internal/jobs     RunExpiry / Start: expirarea anunțurilor + avertizare cu 3 zile înainte (ticker în cmd/server)
+internal/blocks   Exists(db,a,b) / Has / BlockedBy – blocări între utilizatori (models.UserBlock)
+internal/chatcore tranzițiile chat/oferte fără Gin (AppendMessage, SendText, PlaceOffer, ClaimOffer, ApplyAccepted,
+                  MarkRead) – folosite de handlers/chat și de seed
 internal/handlers auth, categories, cities, captcha (+ modulele celorlalți agenți)
 internal/server   New(deps) *gin.Engine – CORS, /healthz, /uploads, /admin, /api/v1
 internal/testutil DB in-memory, server de test, helper-e HTTP
@@ -107,8 +119,12 @@ type Deps struct {
 	Cfg     *config.Config    // PublicBaseURL, UploadDir, CaptchaEnabled, ...
 	Storage storage.Storage
 	Captcha captcha.Verifier
+	Mailer  mailer.Mailer     // poate fi nil: folosește deps.Mail() (fallback LogMailer)
 }
 ```
+
+În teste: `testutil.NewTestServerWith(t, func(d *app.Deps) { d.Mailer = rec })` cu `rec := &mailer.Recorder{}`
+(`rec.Last("ioana@example.com")` întoarce ultimul e-mail).
 
 ### 2. `httpx` – răspunsuri și erori
 
@@ -284,6 +300,49 @@ Trecerea în `sold` (și conversația → `sold`) o face modulul listings (`PATC
 **Notificări.** `GET /notifications?page&per_page&unread=1` (cele mai noi primele) → listă paginată +
 `unread_count`; fiecare are `data` decodat ca obiect (ex. `{conversation_id, listing_id, offer_id}`).
 `POST /notifications/:id/read` (al altuia → 404), `POST /notifications/read-all` → `{updated, unread_count:0}`.
+
+**Blocări.** `POST /users/:id/block` (pe sine → 422 `fields.id`, user inexistent → 404, idempotent) →
+`{user_id, blocked:true}`; `DELETE /users/:id/block` → `{user_id, blocked:false}` (idempotent);
+`GET /users/me/blocks` → `{items:[User public]}` (cele mai recente primele). Un blocaj în **oricare** sens face ca
+`POST /conversations`, `POST /conversations/:id/messages`, `POST /conversations/:id/offers` și
+`POST /offers/:id/counter` să răspundă 403 `{"error":{"code":"blocked","message":"Nu poți contacta acest utilizator"}}`.
+`GET /conversations` (listă + `counts`) ascunde conversațiile cu utilizatorii blocați *de apelant*; cel blocat le vede în
+continuare. `GET /conversations/:id` (și `POST /conversations`) au `is_blocked` (apelantul l-a blocat pe celălalt) și
+`blocked_by_other`. Citirea conversației/mesajelor și accept/decline rămân permise.
+
+**Seed demo** (`internal/seed/conversations.go`): ioana→radu (iPhone, ofertă pending de la ioana), andrei→ioana
+(bicicletă, ofertă 700 → contraofertă pending 800 de la ioana), mihai→ioana (masă, ofertă 900 acceptată ⇒ conversație și
+anunț `reserved`, `buyer_id`=mihai), ana↔radu (Canon, doar mesaje), elena→ioana (espressor vândut, conversație `sold`).
+Mesajele trec prin `chatcore`, deci `last_message_*`, unread-urile și notificările sunt ca în aplicație; ioana mai are
+2 notificări `saved_search`; notificările ei mai vechi de 20 h sunt citite.
+
+---
+
+## E-mail, verificare cont și joburi
+
+**Verificare e-mail.** La `POST /auth/register` se generează un cod de 6 cifre (valabil 15 min, stocat ca sha256 în
+`email_verifications`, un rând/user) și se trimite prin `deps.Mail()`; răspunsul e neschimbat (`user.email_verified=false`).
+O eroare de trimitere doar se loghează.
+
+| Rută | Auth | Răspuns |
+|---|---|---|
+| `POST /auth/verify-email {code}` | ✓ | 200 `{email_verified:true, user: UserPrivate}`; cod greșit/expirat/după 5 încercări → 422 `fields.code` = „Cod invalid sau expirat” (fiecare încercare consumă una din cele 5, atomic). Deja verificat → 200 |
+| `POST /auth/resend-verification` | ✓ | 200 `{ok:true, email_verified:false, expires_in:900}` – cod nou, încercările se resetează; mai des de 1/min/user → 429 `rate_limited` + `Retry-After`; deja verificat → 200 `{ok:true, email_verified:true}` fără e-mail |
+
+Ambele sunt și sub limita `AUTH_RATE_LIMIT`/IP. `POST /auth/forgot-password` trimite tokenul de resetare prin e-mail
+(nu îl mai loghează explicit; cu `LogMailer` apare în log ca înainte). Cu `REQUIRE_VERIFIED_EMAIL=true`, `POST /listings`
+→ 403 `{"error":{"code":"email_not_verified",…}}` pentru conturile neverificate. Userii seed sunt verificați.
+
+**Expirarea anunțurilor** (`internal/jobs`). `cmd/server` rulează `jobs.RunExpiry` la pornire și apoi la fiecare
+`EXPIRY_JOB_INTERVAL` (goroutine oprită la shutdown). `RunExpiryAt(db, now) (expired, warned, err)`:
+- anunțurile `active` cu `expires_at < now` → `expired` + notificare `listing` „Anunțul «…» a expirat” / „Îl poți reactiva
+  din Anunțurile mele.” (`data: {listing_id, event:"expired"}`);
+- anunțurile `active` care expiră în următoarele 3 zile și nu au fost avertizate pentru `expires_at` curent → notificare
+  „Anunțul «…» expiră în N zile” (`1 zi` la singular; `data: {listing_id, event:"expiring", days}`) + `expiry_notified_at=now`.
+  O reactivare (nou `expires_at`) duce la o nouă avertizare.
+
+Expirarea „leneșă” din cereri (`search.ExpireDue`) folosește aceeași funcție (`jobs.ExpireDue`), deci notificarea se
+trimite o singură dată, indiferent cine expiră anunțul (update condiționat pe `status = active`).
 
 ---
 

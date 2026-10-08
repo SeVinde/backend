@@ -8,6 +8,8 @@ import (
 	"gorm.io/gorm"
 
 	"sevinde/internal/auth"
+	"sevinde/internal/blocks"
+	"sevinde/internal/chatcore"
 	"sevinde/internal/httpx"
 	"sevinde/internal/models"
 	"sevinde/internal/notify"
@@ -51,46 +53,9 @@ func offersAllowed(c *gin.Context, conv *models.Conversation) bool {
 	return true
 }
 
-// placeOffer creates a pending offer from -> to in conv (plus its "offer"
-// message and a notification for `to`). Previous pending offers of `from` in
-// the conversation become countered.
+// placeOffer creates a pending offer from -> to in conv now (see chatcore.PlaceOffer).
 func placeOffer(tx *gorm.DB, conv *models.Conversation, from, to uint, amount float64, counter bool) (*models.Offer, *models.Message, error) {
-	if err := tx.Model(&models.Offer{}).
-		Where("conversation_id = ? AND from_user_id = ? AND status = ?", conv.ID, from, models.OfferStatusPending).
-		Update("status", models.OfferStatusCountered).Error; err != nil {
-		return nil, nil, err
-	}
-	currency := conv.Listing.Currency
-	if currency == "" {
-		currency = models.CurrencyRON
-	}
-	t := now()
-	offer := models.Offer{
-		ConversationID: conv.ID, ListingID: conv.ListingID, FromUserID: from, ToUserID: to,
-		Amount: amount, Currency: currency, Status: models.OfferStatusPending,
-		ExpiresAt: t.Add(models.OfferLifetime),
-	}
-	if err := tx.Create(&offer).Error; err != nil {
-		return nil, nil, err
-	}
-	label := serialize.PriceLabel(amount, currency)
-	text, title := "Ofertă: "+label, "Ofertă nouă: "+label
-	if counter {
-		text, title = "Contraofertă: "+label, "Contraofertă: "+label
-	}
-	msg := models.Message{SenderID: &from, Type: models.MessageTypeOffer, Text: text, OfferID: &offer.ID}
-	if err := appendMessage(tx, conv, &msg, to); err != nil {
-		return nil, nil, err
-	}
-	if err := tx.Model(&offer).Update("message_id", msg.ID).Error; err != nil {
-		return nil, nil, err
-	}
-	offer.MessageID = &msg.ID
-	msg.Offer = &offer
-	err := notify.Create(tx, to, models.NotificationTypeOffer, title,
-		participantName(conv, from)+" · "+conv.Listing.Title,
-		map[string]any{"conversation_id": conv.ID, "listing_id": conv.ListingID, "offer_id": offer.ID, "message_id": msg.ID})
-	return &offer, &msg, err
+	return chatcore.PlaceOffer(tx, conv, from, to, amount, counter, now())
 }
 
 // offerJSON is the Offer object plus the related "message" (from viewer's
@@ -105,7 +70,7 @@ func offerJSON(o *models.Offer, msg *models.Message, conv *models.Conversation, 
 // createOffer: POST /conversations/:id/offers {amount} → 201 Offer.
 func (h *handler) createOffer(c *gin.Context) {
 	db := h.db.WithContext(c.Request.Context())
-	conv := h.participantConversation(c, db)
+	conv := h.notBlockedConversation(c, db)
 	if conv == nil {
 		return
 	}
@@ -169,18 +134,7 @@ func (h *handler) loadOfferForRecipient(c *gin.Context, db *gorm.DB) (*models.Of
 	return &offer, conv
 }
 
-// claimOffer atomically moves a pending offer to status; false when another
-// request changed it first.
-func claimOffer(tx *gorm.DB, o *models.Offer, status string) (bool, error) {
-	res := tx.Model(&models.Offer{}).Where("id = ? AND status = ?", o.ID, models.OfferStatusPending).Update("status", status)
-	if res.Error != nil {
-		return false, res.Error
-	}
-	if res.RowsAffected == 1 {
-		o.Status = status
-	}
-	return res.RowsAffected == 1, nil
-}
+var claimOffer = chatcore.ClaimOffer
 
 // acceptOffer: POST /offers/:id/accept (recipient). Offer → accepted, other
 // pending offers of the conversation → declined, conversation and listing →
@@ -202,8 +156,7 @@ func (h *handler) acceptOffer(c *gin.Context) {
 		return
 	}
 	uid := auth.UserID(c)
-	label := serialize.PriceLabel(offer.Amount, offer.Currency)
-	msg := models.Message{Type: models.MessageTypeSystem, Text: "Ofertă acceptată · " + label, OfferID: &offer.ID}
+	var msg models.Message
 	err := db.Transaction(func(tx *gorm.DB) error {
 		ok, err := claimOffer(tx, offer, models.OfferStatusAccepted)
 		if err != nil {
@@ -213,27 +166,7 @@ func (h *handler) acceptOffer(c *gin.Context) {
 			httpx.Conflict(c, "Oferta nu mai este în așteptare")
 			return errHandled
 		}
-		if err := tx.Model(&models.Offer{}).
-			Where("conversation_id = ? AND status = ? AND id <> ?", conv.ID, models.OfferStatusPending, offer.ID).
-			Update("status", models.OfferStatusDeclined).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&models.Conversation{}).Where("id = ?", conv.ID).
-			Update("status", models.ConversationStatusReserved).Error; err != nil {
-			return err
-		}
-		conv.Status = models.ConversationStatusReserved
-		if err := tx.Model(&models.Listing{}).Where("id = ?", conv.ListingID).
-			Updates(map[string]any{"status": models.ListingStatusReserved, "buyer_id": conv.BuyerID}).Error; err != nil {
-			return err
-		}
-		if err := appendMessage(tx, conv, &msg, offer.FromUserID); err != nil {
-			return err
-		}
-		return notify.Create(tx, offer.FromUserID, models.NotificationTypeOffer,
-			"Ofertă acceptată · "+label,
-			participantName(conv, uid)+" a acceptat oferta pentru „"+conv.Listing.Title+"”",
-			map[string]any{"conversation_id": conv.ID, "listing_id": conv.ListingID, "offer_id": offer.ID, "message_id": msg.ID})
+		return chatcore.ApplyAccepted(tx, conv, offer, uid, &msg)
 	})
 	if errors.Is(err, errHandled) {
 		return
@@ -296,6 +229,10 @@ func (h *handler) counterOffer(c *gin.Context) {
 	}
 	offer, conv := h.loadOfferForRecipient(c, db)
 	if offer == nil || !offersAllowed(c, conv) {
+		return
+	}
+	if blocks.Exists(db, conv.BuyerID, conv.SellerID) {
+		blocks.Abort(c)
 		return
 	}
 	uid := auth.UserID(c)

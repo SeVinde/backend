@@ -62,7 +62,8 @@ Toate tabelele au `created_at`, `updated_at`; cele marcate (soft) au `deleted_at
   currency (`RON`), condition (`new`|`like_new`|`used`), accepts_offers bool,
   status (`draft`|`pending`|`active`|`reserved`|`sold`|`expired`|`removed`), city, area, lat, lng,
   views_count, favorites_count, is_promoted bool, published_at, expires_at (published+60 zile),
-  buyer_id (nullable, setat la `sold`), ref (string unic afișat, ex. `SV-4821093`).
+  buyer_id (nullable, setat la `sold`), ref (string unic afișat, ex. `SV-4821093`), expiry_notified_at (nullable –
+  când s-a trimis avertizarea „expiră în N zile” pentru `expires_at` curent).
 - **listing_images**: listing_id, url, sort_order, width, height. (max 10 / anunț; prima = copertă)
 - **listing_specs**: listing_id, key, value, sort_order. (ex. „Marcă” → „Pegas”)
 - **favorites**: user_id, listing_id (unique pereche).
@@ -79,6 +80,8 @@ Toate tabelele au `created_at`, `updated_at`; cele marcate (soft) au `deleted_at
 - **reports**: listing_id, reporter_id, reason (`scam`|`prohibited`|`duplicate`|`wrong_category`|`other`),
   details, status (`open`|`resolved`|`dismissed`), resolved_by (nullable).
 - **transactions**: listing_id, seller_id, buyer_id, amount, currency. (creată când un anunț trece în `sold`)
+- **user_blocks**: blocker_id, blocked_id (unique pereche). Blocajul în oricare sens interzice contactul.
+- **email_verifications**: user_id (unique), code_hash (sha256 al codului de 6 cifre), expires_at (+15 min), attempts (max 5), sent_at.
 - **notifications**: user_id, type (`offer`|`message`|`saved_search`|`system`|`listing`), title, body,
   data (JSON string), read_at.
 
@@ -93,7 +96,7 @@ pe SQLite și Postgres). `distance_km` apare în răspuns când clientul trimite
 - Access token JWT (HS256, 15 min, claims `sub`=user id, `role`), refresh token opac (30 zile, rotit la refresh).
 - Erori: `{"error": {"code": "validation_error", "message": "Titlul trebuie să aibă minim 16 caractere", "fields": {"title": "..."}}}`
   Coduri: `validation_error` 422, `unauthorized` 401, `forbidden` 403, `not_found` 404, `conflict` 409,
-  `captcha_failed` 400, `rate_limited` 429, `internal` 500.
+  `captcha_failed` 400, `rate_limited` 429, `internal` 500; specifice: `blocked` 403 (utilizatori blocați), `email_not_verified` 403.
 - Liste paginate: `{"items": [...], "total": 123, "page": 1, "per_page": 20}`; `per_page` max 100.
 - Obiecte returnate (câmpuri snake_case):
   - `User` public: `id, name, avatar_url, city, created_at, email_verified, phone_verified, stats:{active_listings, sold, rating, reviews_count, response_time_label}`;
@@ -123,13 +126,15 @@ pe SQLite și Postgres). `distance_km` apare în răspuns când clientul trimite
 | PATCH | `/auth/me` | ✓ | `{name?, phone?, city?, lat?, lng?, bio?}` |
 | POST | `/auth/me/avatar` | ✓ | multipart `file` → `{avatar_url}` |
 | POST | `/auth/change-password` | ✓ | `{current_password, new_password}` → `{ok, access_token, refresh_token, expires_in}`; toate refresh token-urile vechi sunt revocate, clientul păstrează perechea nouă |
-| POST | `/auth/forgot-password` | – | `{email}` → 200 mereu (tokenul se loghează pe server în dev) |
+| POST | `/auth/forgot-password` | – | `{email}` → 200 mereu; tokenul se trimite prin e-mail (`SMTP_*`; fără `SMTP_HOST` apare în log) |
 | POST | `/auth/reset-password` | – | `{token, new_password}` |
+| POST | `/auth/verify-email` | ✓ | `{code}` (6 cifre, trimis prin e-mail la înregistrare, valabil 15 min) → `{email_verified:true, user: UserPrivate}`; greșit/expirat/după 5 încercări → 422 `fields.code` „Cod invalid sau expirat”; deja verificat → 200 |
+| POST | `/auth/resend-verification` | ✓ | → `{ok:true, email_verified:false, expires_in:900}` (cod nou, încercări resetate); max 1/min/user → 429 `rate_limited` (+`Retry-After`); deja verificat → `{ok:true, email_verified:true}` |
 | GET | `/categories` | – | arbore: `{items:[{id,name,slug,icon,sort_order,children:[...]}]}` |
 | GET | `/listings` | opț. | Căutare. Query: `q, category_id (include subcategorii), min_price, max_price, condition, accepts_offers, city, lat, lng, radius_km, sort (newest|price_asc|price_desc|nearest|popular), page, per_page, user_id, promoted`. Doar `status=active` pentru public. |
 | GET | `/listings/:id` | opț. | Incrementează `views_count` (nu pentru proprietar). Anunțurile `active`, `reserved` și `sold` sunt publice (linkuri partajate, conversații); celelalte (ciornă, expirat, eliminat…) doar proprietarului/adminului. `?lat&lng` → `distance_km`. Autentificat → `seller.phone` |
 | GET | `/listings/:id/similar` | – | 6 anunțuri din aceeași categorie |
-| POST | `/listings` | ✓ | `{title, description, category_id, price, currency?, condition, accepts_offers, city, area?, lat?, lng?, specs:[{key,value}], captcha_token, status?("draft"|"active")}` → Listing. **`captcha_token` obligatoriu** când status≠draft și captcha e activat; verificat la Google `siteverify` → altfel 400 `captcha_failed`. |
+| POST | `/listings` | ✓ | `{title, description, category_id, price, currency?, condition, accepts_offers, city, area?, lat?, lng?, specs:[{key,value}], captcha_token, status?("draft"|"active")}` → Listing. **`captcha_token` obligatoriu** când status≠draft și captcha e activat; verificat la Google `siteverify` → altfel 400 `captcha_failed`. Cu `REQUIRE_VERIFIED_EMAIL=true` contul trebuie să aibă e-mailul verificat → altfel 403 `email_not_verified`. |
 | PUT | `/listings/:id` | proprietar | aceleași câmpuri; `status` poate fi `draft`/`active`. **Prima publicare a unei ciorne** (`status:"active"` pe un anunț fără `published_at`) cere `captcha_token` (altfel 400 `captcha_failed`) |
 | DELETE | `/listings/:id` | proprietar/admin | soft delete |
 | POST | `/listings/:id/images` | proprietar | multipart `files[]` (jpg/png/webp, max 8 MB fiecare, max 10 total) → `{images:[...]}` |
@@ -140,6 +145,9 @@ pe SQLite și Postgres). `distance_km` apare în răspuns când clientul trimite
 | GET | `/users/me/listings` | ✓ | `?status=` toate anunțurile proprii (orice status) → paginat + `counts:{active,draft,pending,reserved,sold,expired,removed}` |
 | GET | `/users/me/stats` | ✓ | `{active_listings, sold, rating, reviews_count, total_views, offers_received_pending, unread_messages}` |
 | GET | `/users/me/transactions` | ✓ | `{items:[{id, listing:{...}, role: buy|sell, amount, amount_label, other_user, created_at}]}` |
+| GET | `/users/me/blocks` | ✓ | `{items:[User public]}` – utilizatorii blocați de apelant (cei mai recenți primii) |
+| POST | `/users/:id/block` | ✓ | → `{user_id, blocked:true}` (idempotent); pe sine → 422 `fields.id`; inexistent → 404 |
+| DELETE | `/users/:id/block` | ✓ | → `{user_id, blocked:false}` (idempotent) |
 | GET | `/users/:id` | – | User public + stats |
 | GET | `/users/:id/listings` | – | anunțuri active ale userului |
 | GET | `/users/:id/reviews` | – | `{items:[{id, rating, comment, reviewer: User, listing_title, created_at}], average, total}` |
@@ -152,13 +160,13 @@ pe SQLite și Postgres). `distance_km` apare în răspuns când clientul trimite
 | PATCH | `/saved-searches/:id` | ✓ | orice câmp (ex. `alerts_enabled`) |
 | DELETE | `/saved-searches/:id` | ✓ | |
 | POST | `/saved-searches/:id/seen` | ✓ | setează `last_seen_at=now` |
-| GET | `/conversations` | ✓ | `?role=buy|sell` (implicit toate) sortate după `last_message_at` desc → paginat (`per_page` max 100) + `counts:{buy, sell, buy_unread, sell_unread}` |
-| POST | `/conversations` | ✓ | `{listing_id}` → găsește sau creează (buyer = apelant; proprietarul nu poate deschide cu sine) |
-| GET | `/conversations/:id` | participant | Conversation |
+| GET | `/conversations` | ✓ | `?role=buy|sell` (implicit toate) sortate după `last_message_at` desc → paginat (`per_page` max 100) + `counts:{buy, sell, buy_unread, sell_unread}`; exclude conversațiile cu utilizatori blocați de apelant |
+| POST | `/conversations` | ✓ | `{listing_id}` → găsește sau creează (buyer = apelant; proprietarul nu poate deschide cu sine); blocaj în oricare sens → 403 `{error:{code:"blocked", message:"Nu poți contacta acest utilizator"}}` |
+| GET | `/conversations/:id` | participant | Conversation + `is_blocked` (apelantul l-a blocat pe celălalt), `blocked_by_other` |
 | GET | `/conversations/:id/messages` | participant | `?after_id=&before_id=&limit=50` → `{items (crescător după id), has_more}`; fără `after_id` întoarce **ultimele** `limit` mesaje (`has_more` = există mai vechi, se cer cu `before_id`) |
-| POST | `/conversations/:id/messages` | participant | `{text}` → Message; actualizează `last_message_*`, unread al celuilalt, notificare |
+| POST | `/conversations/:id/messages` | participant | `{text}` → Message; actualizează `last_message_*`, unread al celuilalt, notificare; blocaj → 403 `blocked` |
 | POST | `/conversations/:id/read` | participant | marchează citite |
-| POST | `/conversations/:id/offers` | participant | `{amount}` → Offer + `message` (mesajul `offer` creat) + `conversation_status`; ofertele `pending` anterioare ale aceluiași user devin `countered`. Același format îl întorc accept/decline/counter |
+| POST | `/conversations/:id/offers` | participant | `{amount}` → Offer + `message` (mesajul `offer` creat) + `conversation_status`; ofertele `pending` anterioare ale aceluiași user devin `countered`. Același format îl întorc accept/decline/counter. Blocaj → 403 `blocked` (și la `counter`) |
 | POST | `/offers/:id/accept` | destinatar | status `accepted`, conversația → `reserved`, listing → `reserved`, mesaj sistem „Ofertă acceptată · 1 900 lei” |
 | POST | `/offers/:id/decline` | destinatar | status `declined` |
 | POST | `/offers/:id/counter` | destinatar | `{amount}` → oferta veche `countered`, ofertă nouă de la destinatar |
@@ -167,7 +175,11 @@ pe SQLite și Postgres). `distance_km` apare în răspuns când clientul trimite
 | POST | `/notifications/read-all` | ✓ | |
 | GET | `/cities` | – | `{items:[{name, county, lat, lng}]}` ~40 orașe mari din România (hardcodat) |
 
-Rate limit: `POST /auth/*` 10/min/IP, `POST /listings` 20/oră/user. Uploadurile se servesc la
+Expirare: un job periodic (`EXPIRY_JOB_INTERVAL`, implicit 1h) trece anunțurile `active` cu `expires_at` depășit în
+`expired` și trimite notificarea `listing` „Anunțul «…» a expirat. Îl poți reactiva din Anunțurile mele.”; cu 3 zile
+înainte trimite „Anunțul «…» expiră în N zile” (o dată pentru fiecare `expires_at`). `data` = `{listing_id, event, days?}`.
+
+Rate limit: `POST /auth/*` 10/min/IP, `POST /listings` 20/oră/user, `POST /auth/resend-verification` 1/min/user. Uploadurile se servesc la
 `/uploads/<path>` (director `UPLOAD_DIR`, implicit `./data/uploads`). URL-urile din API sunt absolute
 (`PUBLIC_BASE_URL` + path).
 

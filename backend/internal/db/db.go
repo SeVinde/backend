@@ -85,7 +85,11 @@ func OpenSQLite(dsn string, gcfg *gorm.Config) (*gorm.DB, error) {
 
 // AutoMigrate creates/updates the tables of every model in SPEC §2.
 func AutoMigrate(db *gorm.DB) error {
-	if err := db.AutoMigrate(models.All()...); err != nil {
+	all := models.All()
+	// models/blocks.go, models/verification.go
+	all = append(all, &models.UserBlock{}, &models.EmailVerification{})
+	all = append(all, &models.Page{}) // pages.go
+	if err := db.AutoMigrate(all...); err != nil {
 		return fmt.Errorf("db: migrate: %w", err)
 	}
 	return nil

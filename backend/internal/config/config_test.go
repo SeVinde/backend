@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestDefaults(t *testing.T) {
 	for _, k := range []string{"APP_ENV", "PORT", "DB_DRIVER", "DB_DSN", "JWT_SECRET", "PUBLIC_BASE_URL", "UPLOAD_DIR",
@@ -38,5 +41,34 @@ func TestSeedOnStart(t *testing.T) {
 	cfg, err := FromEnv()
 	if err != nil || !cfg.SeedOnStart {
 		t.Fatalf("cfg = %+v err = %v", cfg, err)
+	}
+}
+
+func TestMailAndJobSettings(t *testing.T) {
+	for _, k := range []string{"SMTP_HOST", "SMTP_PORT", "SMTP_FROM", "REQUIRE_VERIFIED_EMAIL", "EXPIRY_JOB_INTERVAL"} {
+		t.Setenv(k, "")
+	}
+	cfg, err := FromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.SMTPHost != "" || cfg.SMTPPort != "587" || cfg.SMTPFrom == "" || cfg.RequireVerifiedEmail || cfg.ExpiryJobInterval != time.Hour {
+		t.Fatalf("unexpected defaults: %+v", cfg)
+	}
+	t.Setenv("SMTP_HOST", "smtp.example.com")
+	t.Setenv("SMTP_PORT", "465")
+	t.Setenv("REQUIRE_VERIFIED_EMAIL", "true")
+	t.Setenv("EXPIRY_JOB_INTERVAL", "0")
+	cfg, err = FromEnv()
+	if err != nil || cfg.SMTPHost != "smtp.example.com" || cfg.SMTPPort != "465" || !cfg.RequireVerifiedEmail || cfg.ExpiryJobInterval != 0 {
+		t.Fatalf("cfg = %+v err = %v", cfg, err)
+	}
+	t.Setenv("EXPIRY_JOB_INTERVAL", "15m")
+	if cfg, err = FromEnv(); err != nil || cfg.ExpiryJobInterval != 15*time.Minute {
+		t.Fatalf("cfg = %+v err = %v", cfg, err)
+	}
+	t.Setenv("EXPIRY_JOB_INTERVAL", "hourly")
+	if _, err = FromEnv(); err == nil {
+		t.Fatal("expected error for invalid EXPIRY_JOB_INTERVAL")
 	}
 }

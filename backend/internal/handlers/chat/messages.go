@@ -4,15 +4,16 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"sevinde/internal/auth"
+	"sevinde/internal/chatcore"
 	"sevinde/internal/httpx"
 	"sevinde/internal/models"
-	"sevinde/internal/notify"
 	"sevinde/internal/serialize"
 )
 
@@ -92,10 +93,11 @@ func (h *handler) listMessages(c *gin.Context) {
 	httpx.OK(c, http.StatusOK, gin.H{"items": items, "has_more": hasMore})
 }
 
-// sendMessage: POST /conversations/:id/messages {text} → 201 Message.
+// sendMessage: POST /conversations/:id/messages {text} → 201 Message
+// (403 blocked when the participants blocked each other).
 func (h *handler) sendMessage(c *gin.Context) {
 	db := h.db.WithContext(c.Request.Context())
-	conv := h.participantConversation(c, db)
+	conv := h.notBlockedConversation(c, db)
 	if conv == nil {
 		return
 	}
@@ -115,22 +117,17 @@ func (h *handler) sendMessage(c *gin.Context) {
 		return
 	}
 	uid := auth.UserID(c)
-	other := otherParticipant(conv, uid)
-	msg := models.Message{SenderID: &uid, Type: models.MessageTypeText, Text: text}
+	var msg *models.Message
 	err := db.Transaction(func(tx *gorm.DB) error {
-		if err := appendMessage(tx, conv, &msg, other); err != nil {
-			return err
-		}
-		return notify.Create(tx, other, models.NotificationTypeMessage,
-			"Mesaj nou de la "+participantName(conv, uid),
-			serialize.Truncate(text, PreviewRunes),
-			map[string]any{"conversation_id": conv.ID, "listing_id": conv.ListingID, "message_id": msg.ID})
+		var err error
+		msg, err = chatcore.SendText(tx, conv, uid, text, time.Time{})
+		return err
 	})
 	if err != nil {
 		httpx.Internal(c, err)
 		return
 	}
-	httpx.OK(c, http.StatusCreated, serialize.Message(&msg, uid))
+	httpx.OK(c, http.StatusCreated, serialize.Message(msg, uid))
 }
 
 // markRead: POST /conversations/:id/read → resets the caller's unread counter
@@ -142,20 +139,11 @@ func (h *handler) markRead(c *gin.Context) {
 		return
 	}
 	uid := auth.UserID(c)
-	col := "seller_unread"
-	if conv.BuyerID == uid {
-		col = "buyer_unread"
-	}
 	var marked int64
 	err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&models.Conversation{}).Where("id = ?", conv.ID).Update(col, 0).Error; err != nil {
-			return err
-		}
-		res := tx.Model(&models.Message{}).
-			Where("conversation_id = ? AND read_at IS NULL AND (sender_id IS NULL OR sender_id <> ?)", conv.ID, uid).
-			Update("read_at", now())
-		marked = res.RowsAffected
-		return res.Error
+		var err error
+		marked, err = chatcore.MarkRead(tx, conv, uid, now())
+		return err
 	})
 	if err != nil {
 		httpx.Internal(c, err)

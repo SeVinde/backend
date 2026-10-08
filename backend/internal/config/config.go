@@ -4,10 +4,12 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -39,6 +41,14 @@ type Config struct {
 	SeedOnStart bool
 	// AuthRateLimit is the number of POST /auth/* requests allowed per minute per IP.
 	AuthRateLimit int
+	// SMTP settings (internal/mailer); SMTPHost empty ⇒ e-mails are only logged.
+	SMTPHost, SMTPPort, SMTPUser, SMTPPass, SMTPFrom string
+	// RequireVerifiedEmail makes POST /listings answer 403 email_not_verified
+	// for users whose e-mail is not verified.
+	RequireVerifiedEmail bool
+	// ExpiryJobInterval is the period of the listing expiry job (internal/jobs);
+	// 0 disables it. Default 1h.
+	ExpiryJobInterval time.Duration
 }
 
 // IsProduction reports whether APP_ENV=production.
@@ -53,21 +63,32 @@ func Load() (*Config, error) {
 // FromEnv builds a Config from the current environment only.
 func FromEnv() (*Config, error) {
 	cfg := &Config{
-		Env:                get("APP_ENV", "development"),
-		Port:               get("PORT", "8080"),
-		DBDriver:           strings.ToLower(get("DB_DRIVER", "sqlite")),
-		DBDSN:              get("DB_DSN", "./data/sevinde.db"),
-		JWTSecret:          os.Getenv("JWT_SECRET"),
-		PublicBaseURL:      strings.TrimRight(get("PUBLIC_BASE_URL", "http://localhost:8080"), "/"),
-		UploadDir:          get("UPLOAD_DIR", "./data/uploads"),
-		RecaptchaSiteKey:   os.Getenv("RECAPTCHA_SITE_KEY"),
-		RecaptchaSecretKey: os.Getenv("RECAPTCHA_SECRET_KEY"),
-		CaptchaEnabled:     getBool("CAPTCHA_ENABLED", true),
-		CORSOrigins:        splitList(get("CORS_ORIGINS", "*")),
-		AdminDir:           os.Getenv("ADMIN_DIR"),
-		SeedOnStart:        getBool("SEED_ON_START", false),
-		AuthRateLimit:      getInt("AUTH_RATE_LIMIT", 10),
+		Env:                  get("APP_ENV", "development"),
+		Port:                 get("PORT", "8080"),
+		DBDriver:             strings.ToLower(get("DB_DRIVER", "sqlite")),
+		DBDSN:                get("DB_DSN", "./data/sevinde.db"),
+		JWTSecret:            os.Getenv("JWT_SECRET"),
+		PublicBaseURL:        strings.TrimRight(get("PUBLIC_BASE_URL", "http://localhost:8080"), "/"),
+		UploadDir:            get("UPLOAD_DIR", "./data/uploads"),
+		RecaptchaSiteKey:     os.Getenv("RECAPTCHA_SITE_KEY"),
+		RecaptchaSecretKey:   os.Getenv("RECAPTCHA_SECRET_KEY"),
+		CaptchaEnabled:       getBool("CAPTCHA_ENABLED", true),
+		CORSOrigins:          splitList(get("CORS_ORIGINS", "*")),
+		AdminDir:             os.Getenv("ADMIN_DIR"),
+		SeedOnStart:          getBool("SEED_ON_START", false),
+		AuthRateLimit:        getInt("AUTH_RATE_LIMIT", 10),
+		SMTPHost:             os.Getenv("SMTP_HOST"),
+		SMTPPort:             get("SMTP_PORT", "587"),
+		SMTPUser:             os.Getenv("SMTP_USER"),
+		SMTPPass:             os.Getenv("SMTP_PASS"),
+		SMTPFrom:             get("SMTP_FROM", "SeVinde <no-reply@sevinde.ro>"),
+		RequireVerifiedEmail: getBool("REQUIRE_VERIFIED_EMAIL", false),
 	}
+	interval, err := getDuration("EXPIRY_JOB_INTERVAL", time.Hour)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ExpiryJobInterval = interval
 	if cfg.DBDriver != "sqlite" && cfg.DBDriver != "postgres" {
 		return nil, errors.New("config: DB_DRIVER must be sqlite or postgres")
 	}
@@ -103,6 +124,22 @@ func getBool(key string, def bool) bool {
 		return def
 	}
 	return b
+}
+
+// getDuration parses a Go duration ("1h", "30m"); "0" means 0 (disabled).
+func getDuration(key string, def time.Duration) (time.Duration, error) {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return def, nil
+	}
+	if v == "0" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("config: %s must be a duration like 1h or 30m (0 = disabled)", key)
+	}
+	return d, nil
 }
 
 func getInt(key string, def int) int {

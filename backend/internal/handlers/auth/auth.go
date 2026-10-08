@@ -3,6 +3,7 @@ package auth
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"math"
 	"net/http"
@@ -48,6 +49,8 @@ func Register(api *gin.RouterGroup, deps app.Deps) {
 	g.POST("/change-password", rl, requireAuth, h.changePassword)
 	g.POST("/forgot-password", rl, h.forgotPassword)
 	g.POST("/reset-password", rl, h.resetPassword)
+	g.POST("/verify-email", rl, requireAuth, h.verifyEmail)
+	g.POST("/resend-verification", rl, requireAuth, h.resendVerification)
 }
 
 type handler struct {
@@ -148,6 +151,10 @@ func (h *handler) register(c *gin.Context) {
 		Role: models.RoleUser, Status: models.UserStatusActive, LastLoginAt: &now,
 	}
 	if err := db.Create(&u).Error; err != nil {
+		httpx.Internal(c, err)
+		return
+	}
+	if err := h.issueVerification(db, &u); err != nil {
 		httpx.Internal(c, err)
 		return
 	}
@@ -420,8 +427,13 @@ func (h *handler) forgotPassword(c *gin.Context) {
 			httpx.Internal(c, err)
 			return
 		}
-		// No email service yet: the token is logged (dev only).
-		log.Printf("[auth] password reset token for %s: %s (valid %s)", u.Email, raw, PasswordResetTTL)
+		body := fmt.Sprintf("Bună, %s!\n\nAm primit o cerere de resetare a parolei contului tău SeVinde.\n\n"+
+			"Codul de resetare este:\n%s\n\nIntrodu-l în aplicație împreună cu parola nouă. Codul este valabil %d minute.\n"+
+			"Dacă nu ai cerut resetarea, ignoră acest mesaj – parola ta rămâne neschimbată.\n",
+			u.Name, raw, int(PasswordResetTTL.Minutes()))
+		if err := h.deps.Mail().Send(u.Email, "Resetarea parolei SeVinde", body); err != nil {
+			log.Printf("[auth] send password reset e-mail to %s: %v", u.Email, err)
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true, "message": "Dacă adresa există, vei primi instrucțiuni de resetare."})
 }

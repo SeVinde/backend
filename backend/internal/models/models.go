@@ -199,35 +199,38 @@ type Category struct {
 
 // Listing is a classified ad (soft-deleted).
 type Listing struct {
-	ID             uint           `gorm:"primaryKey" json:"id"`
-	UserID         uint           `gorm:"not null;index" json:"user_id"`
-	User           User           `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE" json:"user,omitempty"`
-	CategoryID     uint           `gorm:"not null;index" json:"category_id"`
-	Category       Category       `gorm:"foreignKey:CategoryID;constraint:OnDelete:RESTRICT" json:"category,omitempty"`
-	Title          string         `gorm:"size:80;not null" json:"title"`
-	Description    string         `gorm:"type:text;not null" json:"description"`
-	Price          float64        `gorm:"not null;default:0;index" json:"price"`
-	Currency       string         `gorm:"size:3;not null;default:RON" json:"currency"`
-	Condition      string         `gorm:"size:16;not null;default:used" json:"condition"`
-	AcceptsOffers  bool           `gorm:"not null;default:false" json:"accepts_offers"`
-	Status         string         `gorm:"size:16;not null;default:draft;index" json:"status"`
-	City           string         `gorm:"size:100;index" json:"city"`
-	Area           string         `gorm:"size:100" json:"area"`
-	Lat            float64        `gorm:"index" json:"lat"`
-	Lng            float64        `gorm:"index" json:"lng"`
-	ViewsCount     int            `gorm:"not null;default:0" json:"views_count"`
-	FavoritesCount int            `gorm:"not null;default:0" json:"favorites_count"`
-	IsPromoted     bool           `gorm:"not null;default:false;index" json:"is_promoted"`
-	PublishedAt    *time.Time     `gorm:"index" json:"published_at"`
-	ExpiresAt      *time.Time     `json:"expires_at"`
-	BuyerID        *uint          `gorm:"index" json:"buyer_id"`
-	Buyer          *User          `gorm:"foreignKey:BuyerID;constraint:OnDelete:SET NULL" json:"buyer,omitempty"`
-	Ref            string         `gorm:"size:20;not null;uniqueIndex" json:"ref"`
-	Images         []ListingImage `gorm:"foreignKey:ListingID;constraint:OnDelete:CASCADE" json:"images,omitempty"`
-	Specs          []ListingSpec  `gorm:"foreignKey:ListingID;constraint:OnDelete:CASCADE" json:"specs,omitempty"`
-	CreatedAt      time.Time      `json:"created_at"`
-	UpdatedAt      time.Time      `json:"updated_at"`
-	DeletedAt      gorm.DeletedAt `gorm:"index" json:"deleted_at"`
+	ID             uint       `gorm:"primaryKey" json:"id"`
+	UserID         uint       `gorm:"not null;index" json:"user_id"`
+	User           User       `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE" json:"user,omitempty"`
+	CategoryID     uint       `gorm:"not null;index" json:"category_id"`
+	Category       Category   `gorm:"foreignKey:CategoryID;constraint:OnDelete:RESTRICT" json:"category,omitempty"`
+	Title          string     `gorm:"size:80;not null" json:"title"`
+	Description    string     `gorm:"type:text;not null" json:"description"`
+	Price          float64    `gorm:"not null;default:0;index" json:"price"`
+	Currency       string     `gorm:"size:3;not null;default:RON" json:"currency"`
+	Condition      string     `gorm:"size:16;not null;default:used" json:"condition"`
+	AcceptsOffers  bool       `gorm:"not null;default:false" json:"accepts_offers"`
+	Status         string     `gorm:"size:16;not null;default:draft;index" json:"status"`
+	City           string     `gorm:"size:100;index" json:"city"`
+	Area           string     `gorm:"size:100" json:"area"`
+	Lat            float64    `gorm:"index" json:"lat"`
+	Lng            float64    `gorm:"index" json:"lng"`
+	ViewsCount     int        `gorm:"not null;default:0" json:"views_count"`
+	FavoritesCount int        `gorm:"not null;default:0" json:"favorites_count"`
+	IsPromoted     bool       `gorm:"not null;default:false;index" json:"is_promoted"`
+	PublishedAt    *time.Time `gorm:"index" json:"published_at"`
+	ExpiresAt      *time.Time `json:"expires_at"`
+	// ExpiryNotifiedAt is set by the expiry job (internal/jobs) when the
+	// "expires in N days" warning was sent for the current expires_at.
+	ExpiryNotifiedAt *time.Time     `json:"expiry_notified_at"`
+	BuyerID          *uint          `gorm:"index" json:"buyer_id"`
+	Buyer            *User          `gorm:"foreignKey:BuyerID;constraint:OnDelete:SET NULL" json:"buyer,omitempty"`
+	Ref              string         `gorm:"size:20;not null;uniqueIndex" json:"ref"`
+	Images           []ListingImage `gorm:"foreignKey:ListingID;constraint:OnDelete:CASCADE" json:"images,omitempty"`
+	Specs            []ListingSpec  `gorm:"foreignKey:ListingID;constraint:OnDelete:CASCADE" json:"specs,omitempty"`
+	CreatedAt        time.Time      `json:"created_at"`
+	UpdatedAt        time.Time      `json:"updated_at"`
+	DeletedAt        gorm.DeletedAt `gorm:"index" json:"deleted_at"`
 }
 
 // ListingImage is a photo of a listing (first by sort_order = cover). URL is
