@@ -237,3 +237,42 @@ testutil.MakeAdmin(t, deps.DB, user.ID)
 
 Notă SQLite in-memory: pool-ul are o singură conexiune – în interiorul `db.Transaction(func(tx *gorm.DB) error {...})`
 folosește **doar `tx`** (folosirea `db` din exterior blochează testul).
+
+---
+
+## Flux chat/oferte
+
+Module: `internal/handlers/chat` (conversații, mesaje, oferte), `internal/handlers/notifications`
+și helper-ul fără Gin `internal/notify` (`notify.Create(db, userID, typ, title, body, data)` – merge și cu `tx`).
+
+**Conversații** (`open` → `reserved` → `sold`/`closed`). `POST /conversations {listing_id}` găsește sau creează
+conversația apelantului (= cumpărător): 201 la creare, 200 dacă exista deja (chiar dacă anunțul nu mai e activ).
+Proprietarul nu poate deschide cu sine (422), anunț inexistent → 404, anunț non-`active` la creare → 409.
+Vânzătorul vede o conversație abia după primul mesaj/ofertă (cele goale rămân doar la cumpărător).
+`GET /conversations` întoarce lista paginată + `counts:{buy, sell, buy_unread, sell_unread}` (tab-urile din app);
+în listă `other_user.stats` sunt zero, în `GET /conversations/:id` sunt calculate.
+Toate rutele `/conversations/:id*` sunt doar pentru participanți (altfel 403).
+
+**Mesaje.** `text` 1–2000 caractere (trim). Fiecare mesaj (inclusiv ofertă/sistem) actualizează
+`last_message_at/preview` și incrementează `buyer_unread`/`seller_unread` al *celuilalt*; mesajele text și
+ofertele creează notificări (`message` / `offer`). `POST /:id/read` pune pe 0 unread-ul apelantului și
+setează `read_at` pe mesajele primite. `GET /:id/messages`: crescător după id; `after_id` = mesajele mai noi
+(polling), altfel ultimele `limit` (implicit 50, max 100), opțional înainte de `before_id`; `has_more`.
+
+**Oferte** (`pending` → `accepted` | `declined` | `countered` | `expired`, expiră după 48 h).
+
+| Acțiune | Cine | Efect |
+|---|---|---|
+| `POST /conversations/:id/offers {amount>0}` | orice participant | ofertă `pending` către celălalt + mesaj `offer` + notificare; ofertele `pending` anterioare ale aceluiași user din conversație → `countered`. Anunțul trebuie `active`/`reserved` și cu `accepts_offers` (altfel 422) |
+| `POST /offers/:id/accept` | doar destinatarul, oferta `pending` și neexpirată | `accepted`; restul ofertelor `pending` din conversație → `declined`; conversația → `reserved`; anunțul → `reserved` cu `buyer_id` = cumpărătorul conversației; mesaj sistem „Ofertă acceptată · 1 900 lei”; notificare autorului. 409 dacă anunțul nu mai e disponibil / e rezervat altcuiva |
+| `POST /offers/:id/decline` | destinatarul | `declined` + mesaj sistem „Ofertă refuzată” + notificare |
+| `POST /offers/:id/counter {amount}` | destinatarul | oferta veche → `countered`, ofertă nouă `pending` de la destinatar (mesaj „Contraofertă: …”) |
+
+Non-destinatar → 403; ofertă care nu mai e `pending` → 409. Expirarea e *lazy*: la citirea conversației,
+mesajelor, listei de conversații și la acțiunile pe ofertă, ofertele `pending` cu `expires_at < now` devin `expired`.
+Răspunsurile ofertelor = `Offer` + `message` (mesajul creat) + `conversation_status`.
+Trecerea în `sold` (și conversația → `sold`) o face modulul listings (`PATCH /listings/:id/status`).
+
+**Notificări.** `GET /notifications?page&per_page&unread=1` (cele mai noi primele) → listă paginată +
+`unread_count`; fiecare are `data` decodat ca obiect (ex. `{conversation_id, listing_id, offer_id}`).
+`POST /notifications/:id/read` (al altuia → 404), `POST /notifications/read-all` → `{updated, unread_count:0}`.
