@@ -1,5 +1,8 @@
 # SeVinde
 
+[![CI](https://github.com/OWNER/SeVinde/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/SeVinde/actions/workflows/ci.yml)
+<!-- Înlocuiește OWNER cu utilizatorul/organizația GitHub după ce adaugi remote-ul. -->
+
 Aplicație de anunțuri gratuite (tip OLX) pentru România: backend Go, aplicație mobilă Flutter și panou
 de administrare React/Mantine. Publicarea unui anunț este gratuită, dar protejată de Google reCAPTCHA.
 
@@ -45,3 +48,48 @@ API: http://localhost:8080/api/v1 · Admin: http://localhost:8080/admin · Healt
 `.env.example` conține cheile de test Google (trec întotdeauna). Pentru producție creează chei reCAPTCHA v2
 („I'm not a robot”) la https://www.google.com/recaptcha/admin și setează `RECAPTCHA_SITE_KEY` /
 `RECAPTCHA_SECRET_KEY`. `CAPTCHA_ENABLED=false` dezactivează verificarea (doar pentru dezvoltare).
+
+## Comenzi de la rădăcină (`Makefile`)
+
+| Țintă | Ce face |
+|---|---|
+| `make test` | `go test -race ./...` + `vitest` (admin) + `flutter test` |
+| `make lint` | `gofmt -l` + `go vet`, `eslint`, `flutter analyze --fatal-infos` |
+| `make build` | binarele Go (`backend/bin`), `admin/dist`, APK debug |
+| `make dev-backend` / `make dev-admin` | API pe :8080 / Vite pe :5173 |
+| `make seed` | date demo în baza locală |
+| `make docker-up` | `docker compose up --build` |
+| `make ci` | lint + test + build, aproximează pipeline-ul CI |
+
+`make help` listează toate țintele.
+
+## CI (GitHub Actions)
+
+`.github/workflows/ci.yml` rulează la push (main/master) și la pull request, doar pentru componentele
+modificate (`dorny/paths-filter`; `workflow_dispatch` rulează tot):
+
+| Job | Pași |
+|---|---|
+| `backend` | Go 1.24 (`GOTOOLCHAIN=local`), `gofmt -l` gol, `go vet`, `go test -race`, `go build` |
+| `admin` | Node 22, `npm ci`, lint, test, build → artefact `admin-dist` |
+| `mobile` | Flutter stable + Java 17, `pub get`, `analyze --fatal-infos`, `test`, `build apk --debug` → artefact `sevinde-debug-apk` |
+| `docker` | `docker build -f backend/Dockerfile .` (fără push, cache GHA) |
+| `summary` | tabel cu rezultatele în rezumatul rulării; eșuează dacă vreun job a eșuat |
+
+Local, sintaxa workflow-ului se verifică cu `actionlint` (`brew install actionlint`).
+
+## Android: emulator și imagini
+
+Backend-ul generează URL-uri absolute pentru imagini din `PUBLIC_BASE_URL` (implicit
+`http://localhost:8080`), iar în emulator `localhost` este emulatorul însuși, așa că pozele nu se încarcă
+doar cu `10.0.2.2`. Varianta simplă: redirecționează portul și folosește `localhost` peste tot.
+
+```bash
+adb reverse tcp:8080 tcp:8080
+cd mobile && flutter run --dart-define=API_BASE_URL=http://localhost:8080
+```
+
+Alternativ, pornește API-ul cu `PUBLIC_BASE_URL=http://10.0.2.2:8080` (dar atunci pozele nu mai merg pe
+iOS/web). Build-ul debug are ~180 MB (toate ABI-urile + kernel JIT); dacă emulatorul nu are spațiu,
+`flutter build apk --profile --target-platform android-arm64` dă un APK de ~35 MB.
+
