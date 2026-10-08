@@ -38,6 +38,7 @@ func Register(api *gin.RouterGroup, deps app.Deps) {
 	g.POST("/:id/reviews", required, h.createReview)
 	g.POST("/:id/block", required, h.blockUser)
 	g.DELETE("/:id/block", required, h.unblockUser)
+	g.POST("/:id/report", required, h.reportUser)
 }
 
 type handler struct{ deps app.Deps }

@@ -477,7 +477,7 @@ func TestActions(t *testing.T) {
 		t.Fatalf("remove: %v", body)
 	}
 
-	rep := models.Report{ListingID: l.ID, ReporterID: e.user.ID, Reason: models.ReportReasonScam, Status: models.ReportStatusOpen}
+	rep := models.Report{ListingID: &l.ID, ReporterID: e.user.ID, Reason: models.ReportReasonScam, Status: models.ReportStatusOpen}
 	must(t, e.db.Create(&rep).Error)
 	code, body = e.do(t, "POST", fmt.Sprintf("/reports/%d/resolve", rep.ID), nil)
 	expect(t, code, 200, body)
@@ -550,7 +550,7 @@ func TestStats(t *testing.T) {
 	sold := e.listing(t, "Bicicletă Pegas Strada 1 retro", models.ListingStatusSold, 800, other.ID)
 	must(t, e.db.Model(&l1).Update("views_count", 12).Error)
 	must(t, e.db.Create(&models.Transaction{ListingID: sold.ID, SellerID: e.user.ID, BuyerID: &e.admin.ID, Amount: 750, Currency: "RON"}).Error)
-	must(t, e.db.Create(&models.Report{ListingID: l1.ID, ReporterID: e.admin.ID, Reason: "scam", Status: "open"}).Error)
+	must(t, e.db.Create(&models.Report{ListingID: &l1.ID, ReporterID: e.admin.ID, Reason: "scam", Status: "open"}).Error)
 	old := models.User{Email: "old@example.com", Name: "Vechi", PasswordHash: "x", Role: "user", Status: "active"}
 	must(t, e.db.Create(&old).Error)
 	must(t, e.db.Model(&old).Update("created_at", time.Now().UTC().AddDate(0, 0, -10)).Error)

@@ -252,7 +252,7 @@ func (h *handler) report(c *gin.Context) {
 	req.Details = strings.TrimSpace(req.Details)
 	errs := map[string]string{}
 	if !models.In(req.Reason, models.ReportReasons) {
-		errs["reason"] = "Alege un motiv (scam, prohibited, duplicate, wrong_category, other)"
+		errs["reason"] = "Alege un motiv (scam, prohibited, duplicate, wrong_category, spam, fake, other)"
 	}
 	if len([]rune(req.Details)) > 1000 {
 		errs["details"] = "Maxim 1000 de caractere"
@@ -276,7 +276,8 @@ func (h *handler) report(c *gin.Context) {
 		httpx.Conflict(c, "Ai raportat deja acest anunț")
 		return
 	}
-	r := models.Report{ListingID: l.ID, ReporterID: me, Reason: req.Reason, Details: req.Details, Status: models.ReportStatusOpen}
+	lid := l.ID
+	r := models.Report{ListingID: &lid, ReporterID: me, Reason: req.Reason, Details: req.Details, Status: models.ReportStatusOpen}
 	if err := db.Create(&r).Error; err != nil {
 		httpx.Internal(c, err)
 		return

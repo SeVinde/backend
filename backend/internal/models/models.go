@@ -79,6 +79,9 @@ const (
 	ReportReasonDuplicate     = "duplicate"
 	ReportReasonWrongCategory = "wrong_category"
 	ReportReasonOther         = "other"
+	ReportReasonHarassment    = "harassment"
+	ReportReasonSpam          = "spam"
+	ReportReasonFake          = "fake"
 
 	ReportStatusOpen      = "open"
 	ReportStatusResolved  = "resolved"
@@ -111,7 +114,7 @@ var (
 	ConversationStatuses = []string{ConversationStatusOpen, ConversationStatusReserved, ConversationStatusSold, ConversationStatusClosed}
 	MessageTypes         = []string{MessageTypeText, MessageTypeOffer, MessageTypeSystem}
 	OfferStatuses        = []string{OfferStatusPending, OfferStatusAccepted, OfferStatusDeclined, OfferStatusCountered, OfferStatusExpired}
-	ReportReasons        = []string{ReportReasonScam, ReportReasonProhibited, ReportReasonDuplicate, ReportReasonWrongCategory, ReportReasonOther}
+	ReportReasons        = []string{ReportReasonScam, ReportReasonProhibited, ReportReasonDuplicate, ReportReasonWrongCategory, ReportReasonOther, ReportReasonHarassment, ReportReasonSpam, ReportReasonFake}
 	ReportStatuses       = []string{ReportStatusOpen, ReportStatusResolved, ReportStatusDismissed}
 	NotificationTypes    = []string{NotificationTypeOffer, NotificationTypeMessage, NotificationTypeSavedSearch, NotificationTypeSystem, NotificationTypeListing}
 )
@@ -367,18 +370,20 @@ type Review struct {
 
 // Report is a user report about a listing.
 type Report struct {
-	ID         uint      `gorm:"primaryKey" json:"id"`
-	ListingID  uint      `gorm:"not null;index" json:"listing_id"`
-	Listing    *Listing  `gorm:"constraint:OnDelete:CASCADE" json:"listing,omitempty"`
-	ReporterID uint      `gorm:"not null;index" json:"reporter_id"`
-	Reporter   *User     `gorm:"foreignKey:ReporterID;constraint:OnDelete:CASCADE" json:"-"`
-	Reason     string    `gorm:"size:32;not null" json:"reason"`
-	Details    string    `gorm:"type:text" json:"details"`
-	Status     string    `gorm:"size:16;not null;default:open;index" json:"status"`
-	ResolvedBy *uint     `json:"resolved_by"`
-	Resolver   *User     `gorm:"foreignKey:ResolvedBy;constraint:OnDelete:SET NULL" json:"-"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID             uint      `gorm:"primaryKey" json:"id"`
+	ListingID      *uint     `gorm:"index" json:"listing_id"`
+	Listing        *Listing  `gorm:"constraint:OnDelete:CASCADE" json:"listing,omitempty"`
+	ReportedUserID *uint     `gorm:"index" json:"reported_user_id"`
+	ReportedUser   *User     `gorm:"foreignKey:ReportedUserID;constraint:OnDelete:CASCADE" json:"-"`
+	ReporterID     uint      `gorm:"not null;index" json:"reporter_id"`
+	Reporter       *User     `gorm:"foreignKey:ReporterID;constraint:OnDelete:CASCADE" json:"-"`
+	Reason         string    `gorm:"size:32;not null" json:"reason"`
+	Details        string    `gorm:"type:text" json:"details"`
+	Status         string    `gorm:"size:16;not null;default:open;index" json:"status"`
+	ResolvedBy     *uint     `json:"resolved_by"`
+	Resolver       *User     `gorm:"foreignKey:ResolvedBy;constraint:OnDelete:SET NULL" json:"-"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // Transaction is created when a listing becomes sold.

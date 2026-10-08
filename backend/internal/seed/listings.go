@@ -400,7 +400,8 @@ func seedListings(db *gorm.DB, cfg *config.Config, users map[string]models.User)
 		if n > 0 {
 			continue
 		}
-		if err := db.Create(&models.Report{ListingID: l.ID, ReporterID: uid, Reason: r.Reason, Details: r.Details,
+		lid := l.ID
+		if err := db.Create(&models.Report{ListingID: &lid, ReporterID: uid, Reason: r.Reason, Details: r.Details,
 			Status: models.ReportStatusOpen}).Error; err != nil {
 			return err
 		}
