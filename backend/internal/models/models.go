@@ -257,13 +257,16 @@ type ListingSpec struct {
 
 // Favorite is a saved listing; unique (user_id, listing_id).
 type Favorite struct {
-	ID        uint      `gorm:"primaryKey" json:"id"`
-	UserID    uint      `gorm:"not null;uniqueIndex:idx_favorites_user_listing" json:"user_id"`
-	User      *User     `gorm:"constraint:OnDelete:CASCADE" json:"-"`
-	ListingID uint      `gorm:"not null;uniqueIndex:idx_favorites_user_listing;index" json:"listing_id"`
-	Listing   *Listing  `gorm:"constraint:OnDelete:CASCADE" json:"listing,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID        uint     `gorm:"primaryKey" json:"id"`
+	UserID    uint     `gorm:"not null;uniqueIndex:idx_favorites_user_listing" json:"user_id"`
+	User      *User    `gorm:"constraint:OnDelete:CASCADE" json:"-"`
+	ListingID uint     `gorm:"not null;uniqueIndex:idx_favorites_user_listing;index" json:"listing_id"`
+	Listing   *Listing `gorm:"constraint:OnDelete:CASCADE" json:"listing,omitempty"`
+	// PriceAtSave is the listing price when it was favorited (0 = unknown);
+	// GET /favorites reports a price drop against it.
+	PriceAtSave float64   `gorm:"not null;default:0" json:"price_at_save"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // SavedSearch is a stored search with optional alerts.

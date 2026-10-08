@@ -49,7 +49,7 @@ Conturi seed: `admin@sevinde.ro` / `Admin123!` (rol admin) și `ioana|radu|andre
 
 ```
 cmd/server        pornește API-ul (graceful shutdown)
-cmd/seed          seed idempotent (listings.go: seedListings – TODO agent listings)
+cmd/seed          seed idempotent (listings.go: 33 anunțuri demo cu imagini PNG generate, favorite, căutări salvate, recenzii, rapoarte)
 internal/app      Deps (DB, Cfg, Storage, Captcha) – NU importă handler-e
 internal/config   încărcare env (+ .env opțional)
 internal/db       Open(cfg), OpenSQLite(dsn, gcfg), AutoMigrate(db)
@@ -61,6 +61,7 @@ internal/serialize obiectele JSON din SPEC §3 (User, Listing, Conversation, Mes
 internal/storage  Storage + LocalStorage (jpg/png/webp, max 8 MB, nume uuid)
 internal/captcha  Verifier (Google siteverify) + Static (fake pentru teste)
 internal/geo      Haversine, BoundingBox, Cities (~44 orașe), FindCity
+internal/search   căutarea de anunțuri comună (GET /listings + saved searches): Filters, Apply, Find, Count, Label, ExpireDue
 internal/handlers auth, categories, cities, captcha (+ modulele celorlalți agenți)
 internal/server   New(deps) *gin.Engine – CORS, /healthz, /uploads, /admin, /api/v1
 internal/testutil DB in-memory, server de test, helper-e HTTP

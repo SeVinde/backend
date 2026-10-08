@@ -14,10 +14,17 @@ import (
 
 	"sevinde/internal/app"
 	"sevinde/internal/auth"
+	"sevinde/internal/handlers/admin"
 	authh "sevinde/internal/handlers/auth"
 	captchah "sevinde/internal/handlers/captcha"
 	"sevinde/internal/handlers/categories"
+	"sevinde/internal/handlers/chat"
 	"sevinde/internal/handlers/cities"
+	"sevinde/internal/handlers/favorites"
+	"sevinde/internal/handlers/listings"
+	"sevinde/internal/handlers/notifications"
+	"sevinde/internal/handlers/searches"
+	"sevinde/internal/handlers/users"
 	"sevinde/internal/httpx"
 	"sevinde/internal/serialize"
 )
@@ -63,9 +70,16 @@ func New(deps Deps) *gin.Engine {
 
 	api := r.Group("/api/v1")
 	authh.Register(api, deps)
+	admin.Register(api, deps)
 	categories.Register(api, deps)
 	cities.Register(api, deps)
 	captchah.Register(api, deps)
+	chat.Register(api, deps)
+	notifications.Register(api, deps)
+	listings.Register(api, deps)
+	favorites.Register(api, deps)
+	searches.Register(api, deps)
+	users.Register(api, deps)
 
 	// Module înregistrate de alți agenți: listings, favorites, searches, users,
 	// chat, notifications, admin – fiecare expune
