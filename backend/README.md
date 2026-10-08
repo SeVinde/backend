@@ -1,0 +1,239 @@
+# SeVinde – backend (Go)
+
+API REST `/api/v1` pentru aplicația de anunțuri SeVinde. Go 1.24, Gin, GORM, SQLite pur Go
+(fără CGO, implicit) sau Postgres. Specificația comună: [`../docs/SPEC.md`](../docs/SPEC.md).
+
+## Pornire rapidă
+
+```bash
+cd backend
+cp .env.example .env     # opțional – fără .env se folosesc valorile implicite
+make seed                # admin + 6 useri demo + categorii (idempotent, poate fi rulat oricând)
+make run                 # http://localhost:8080  (GET /healthz)
+```
+
+| Comandă      | Ce face |
+|--------------|---------|
+| `make run`   | `go run ./cmd/server` (migrează automat schema la pornire) |
+| `make seed`  | `go run ./cmd/seed` – upsert după email / slug |
+| `make test`  | `go test ./...` (SQLite in-memory, fără rețea) |
+| `make build` | binare statice în `bin/server`, `bin/seed` |
+| `make lint`  | `gofmt -l`, `go vet` (+ `golangci-lint` dacă e instalat) |
+
+Docker: `docker build -t sevinde-api . && docker run -p 8080:8080 -v sevinde-data:/app/data sevinde-api`
+(seed: `docker run --rm -v sevinde-data:/app/data sevinde-api /app/seed`).
+
+Conturi seed: `admin@sevinde.ro` / `Admin123!` (rol admin) și `ioana|radu|andrei|ana|mihai|elena@sevinde.ro` /
+`Parola123!` (Cluj-Napoca, cu coordonate reale pe cartiere).
+
+> Makefile-ul setează `GOTOOLCHAIN=local` ca să nu se descarce automat un toolchain mai nou.
+
+## Variabile de mediu
+
+| Variabilă | Implicit | Descriere |
+|---|---|---|
+| `APP_ENV` | `development` | `production` ⇒ `JWT_SECRET` obligatoriu, fără chei captcha implicite, Gin release mode |
+| `PORT` | `8080` | |
+| `DB_DRIVER` | `sqlite` | `sqlite` \| `postgres` |
+| `DB_DSN` | `./data/sevinde.db` | fișier SQLite (WAL + foreign keys) sau DSN Postgres |
+| `JWT_SECRET` | – | cheie HS256; în dev lipsa ei produce un avertisment și o cheie nesigură |
+| `PUBLIC_BASE_URL` | `http://localhost:8080` | prefix pentru URL-urile absolute (imagini, avatare) |
+| `UPLOAD_DIR` | `./data/uploads` | servit la `/uploads/...` |
+| `RECAPTCHA_SITE_KEY` / `RECAPTCHA_SECRET_KEY` | cheile de test Google (doar în non-production) | |
+| `CAPTCHA_ENABLED` | `true` | `false` ⇒ verificarea e sărită (și `/captcha/config` întoarce `enabled:false`) |
+| `CORS_ORIGINS` | `*` | listă separată prin virgulă |
+| `ADMIN_DIR` | `""` | dacă e setat (ex. `../admin/dist`), SPA-ul admin e servit la `/admin` cu fallback la `index.html` |
+| `AUTH_RATE_LIMIT` | `10` | cereri `POST /auth/*` pe minut pe IP |
+
+## Structură
+
+```
+cmd/server        pornește API-ul (graceful shutdown)
+cmd/seed          seed idempotent (listings.go: seedListings – TODO agent listings)
+internal/app      Deps (DB, Cfg, Storage, Captcha) – NU importă handler-e
+internal/config   încărcare env (+ .env opțional)
+internal/db       Open(cfg), OpenSQLite(dsn, gcfg), AutoMigrate(db)
+internal/models   toate modelele din SPEC §2 + PasswordReset, constante enum
+internal/httpx    răspunsuri, erori, paginare, BindJSON, ParseID
+internal/auth     bcrypt, JWT, refresh tokens, middleware-uri
+internal/ratelimit limiter în memorie (fereastră glisantă) + middleware
+internal/serialize obiectele JSON din SPEC §3 (User, Listing, Conversation, Message, Offer…)
+internal/storage  Storage + LocalStorage (jpg/png/webp, max 8 MB, nume uuid)
+internal/captcha  Verifier (Google siteverify) + Static (fake pentru teste)
+internal/geo      Haversine, BoundingBox, Cities (~44 orașe), FindCity
+internal/handlers auth, categories, cities, captcha (+ modulele celorlalți agenți)
+internal/server   New(deps) *gin.Engine – CORS, /healthz, /uploads, /admin, /api/v1
+internal/testutil DB in-memory, server de test, helper-e HTTP
+```
+
+---
+
+## Pentru autorii de module
+
+### 1. Înregistrarea unui modul
+
+Fiecare modul e un pachet `internal/handlers/<modul>` care expune:
+
+```go
+package listings
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"sevinde/internal/app"
+	"sevinde/internal/auth"
+)
+
+func Register(api *gin.RouterGroup, deps app.Deps) {
+	h := &handler{deps: deps}
+	api.GET("/listings", auth.OptionalAuth(deps.DB), h.search)
+	api.POST("/listings", auth.RequireAuth(deps.DB), h.create)
+	// admin: g := api.Group("/admin", auth.RequireAuth(deps.DB), auth.RequireAdmin())
+}
+```
+
+Apoi adaugă o linie în `internal/server/router.go` (blocul marcat „Module înregistrate de alți agenți”):
+`listings.Register(api, deps)`. `server.Deps` este alias pentru `app.Deps`.
+
+```go
+type Deps struct {
+	DB      *gorm.DB          // folosește deps.DB.WithContext(c.Request.Context())
+	Cfg     *config.Config    // PublicBaseURL, UploadDir, CaptchaEnabled, ...
+	Storage storage.Storage
+	Captcha captcha.Verifier
+}
+```
+
+### 2. `httpx` – răspunsuri și erori
+
+```go
+httpx.OK(c, http.StatusOK, data)                         // c.JSON
+httpx.Error(c, 409, httpx.CodeConflict, "mesaj")          // {"error":{"code","message"}} + Abort
+httpx.ValidationError(c, map[string]string{"title": "Titlul trebuie să aibă minim 16 caractere"}) // 422
+httpx.NotFound(c, "")  httpx.Forbidden(c, "")  httpx.Unauthorized(c, "")
+httpx.Conflict(c, msg) httpx.BadRequest(c, msg) httpx.CaptchaFailed(c) httpx.Internal(c, err) // 500 + log
+
+var req struct {
+	Title string `json:"title" binding:"required,min=16,max=80"`
+}
+if !httpx.BindJSON(c, &req) { return }                    // 422 validation_error cu fields (nume JSON)
+
+id, ok := httpx.ParseID(c, "id"); if !ok { return }        // 404 dacă nu e uint > 0
+
+page, perPage := httpx.Paginate(c)                         // ?page=1&per_page=20 (max 100)
+q.Offset(httpx.Offset(page, perPage)).Limit(perPage).Find(&rows)
+httpx.OK(c, 200, httpx.Paged(items, total, page, perPage)) // {"items":[],"total","page","per_page"}
+```
+
+Coduri: `CodeValidation`(422) `CodeUnauthorized`(401) `CodeForbidden`(403) `CodeNotFound`(404)
+`CodeConflict`(409) `CodeCaptchaFailed`(400) `CodeRateLimited`(429) `CodeInternal`(500).
+
+### 3. `auth` – autentificare
+
+```go
+auth.RequireAuth(db)   // 401 fără token valid; 403 pentru conturi banned; userul e încărcat din DB
+auth.OptionalAuth(db)  // setează userul dacă există token valid, altfel anonim
+auth.RequireAdmin()    // după RequireAuth; 403 dacă role != admin
+
+auth.UserID(c)      // uint, 0 = anonim
+auth.CurrentUser(c) // *models.User sau nil
+auth.IsAdmin(c)     // bool
+
+auth.HashPassword(p) / auth.CheckPassword(hash, p)
+auth.IssueTokens(db, &user, userAgent) (auth.TokenPair, error)
+auth.RevokeAllRefreshTokens(db, userID)   // ex. la ban
+```
+
+Rate limit: `ratelimit.Middleware(ratelimit.New(20, time.Hour), ratelimit.ByUser)` (după `RequireAuth`) –
+răspunde 429 `rate_limited`. Cheie: `ratelimit.ByIP` / `ratelimit.ByUser` sau propria funcție. Creează
+limiter-ul o singură dată, în `Register`.
+
+### 4. `serialize` – obiectele JSON (SPEC §3)
+
+URL-urile se stochează relativ (`/uploads/...`) și se fac absolute cu `serialize.AbsURL(path)`
+(baza = `PUBLIC_BASE_URL`, configurată în `server.New`). `serialize.ImageURL(cfg, path)` face același lucru explicit.
+
+```go
+serialize.PriceLabel(1200, "RON")   // "1 200 lei"; EUR -> "1 200 €"
+serialize.Time(t) / serialize.TimePtr(&t) // ISO-8601 UTC
+
+st := serialize.LoadUserStats(db, userID)   // active_listings, sold, rating, reviews_count, response_time_label
+serialize.User(&u, &st)                      // User public (stats nil ⇒ stats zero, label "–")
+serialize.UserPrivate(&u)                    // /auth/me (setează h["stats"] = st.ToMap() dacă vrei stats)
+
+// Listing: preload Images, Specs, Category, User
+fav := serialize.FavoriteSet(db, viewerID, ids)                 // map[listingID]bool
+serialize.Listing(&l, viewerID, fav, distPtr)                   // complet; is_favorite doar dacă viewerID != 0
+serialize.ListingSummary(&l, viewerID, fav, distPtr)            // pentru liste (descriere trunchiată la 160)
+serialize.ListingWithSellerStats(db, &l, viewerID, fav, distPtr) // pagina anunțului (seller cu stats)
+serialize.ListingShort(&l)                                      // {id,title,price,price_label,currency,image_url,status}
+
+// Chat: preload Listing.Images, Buyer, Seller (și Message.Offer pentru mesajele de tip offer)
+serialize.Conversation(&conv, viewerID, lastMsg, lastOffer, statsByUserID) // role, other_user, unread_count…
+serialize.Message(&m, viewerID)   // is_mine, offer (dacă e preîncărcat)
+serialize.Offer(&o)               // amount_label
+```
+
+`Listing` mai conține câmpurile auxiliare `cover_url`, `category_id`, `user_id`, `buyer_id`.
+
+### 5. `storage`
+
+```go
+path, err := deps.Storage.Save(ctx, "listings/42", fh.Filename, file) // "/uploads/listings/42/<uuid>.jpg"
+// err: storage.ErrUnsupportedType (doar jpg/png/webp, detectat după conținut), storage.ErrTooLarge (> 8 MB)
+deps.Storage.Delete(path)        // ignoră fișierele lipsă și URL-urile externe
+storage.IsLocal(url)             // true pentru "/uploads/..."
+```
+
+Salvează în DB exact `path` întors de `Save`.
+
+### 6. Captcha
+
+```go
+ok, err := deps.Captcha.Verify(c.Request.Context(), req.CaptchaToken, c.ClientIP())
+if err != nil || !ok { httpx.CaptchaFailed(c); return }       // 400 captcha_failed
+```
+
+`Verify` întoarce `true` când `CAPTCHA_ENABLED=false` sau secretul e gol. `captchah.Enabled(deps)`
+(pachetul `internal/handlers/captcha`) spune dacă verificarea e activă.
+
+### 7. `geo`
+
+```go
+minLat, maxLat, minLng, maxLng := geo.BoundingBox(lat, lng, radiusKm)
+q = q.Where("lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?", minLat, maxLat, minLng, maxLng)
+d := geo.Haversine(lat, lng, l.Lat, l.Lng)   // km, filtrează exact în Go
+city, ok := geo.FindCity("cluj-napoca")      // fără diacritice / case-insensitive
+```
+
+`categories.DescendantIDs(db, id)` (pachetul `internal/handlers/categories`) întoarce id-ul + toate subcategoriile.
+
+### 8. Modele
+
+Toate în `internal/models` (`models.All()` = ordinea de migrare). Constante enum: `models.ListingStatusActive`,
+`models.ConditionUsed`, `models.OfferStatusPending`, … și liste (`models.ListingStatuses`, …) + `models.In(v, list)`.
+Câmpurile nullable sunt pointeri. `Listing.Lat/Lng` sunt `float64` (folosește coordonatele orașului ca
+fallback). `Offer.MessageID` nu are FK (evită ciclul messages↔offers). Timpii sunt stocați în UTC.
+
+### 9. Teste – `testutil`
+
+Testele de handler stau în pachete externe (`package listings_test`) ca să nu apară cicluri de import.
+
+```go
+func TestCreateListing(t *testing.T) {
+	r, deps := testutil.NewTestServer(t)            // DB in-memory, captcha fake (true), storage în t.TempDir()
+	token, user := testutil.RegisterAndLogin(t, r, "ioana@example.com")
+	w := testutil.DoJSON(t, r, "POST", "/api/v1/listings", map[string]any{"title": "..."}, token)
+	if w.Code != http.StatusCreated { t.Fatal(w.Body.String()) }
+	body := testutil.Decode(t, w)
+	_ = deps.DB; _ = user; _ = body
+}
+
+// variante:
+r, deps := testutil.NewTestServerWith(t, func(d *app.Deps) { d.Captcha = captcha.Static{Result: false} })
+db := testutil.NewTestDB(t)
+testutil.MakeAdmin(t, deps.DB, user.ID)
+```
+
+Notă SQLite in-memory: pool-ul are o singură conexiune – în interiorul `db.Transaction(func(tx *gorm.DB) error {...})`
+folosește **doar `tx`** (folosirea `db` din exterior blochează testul).

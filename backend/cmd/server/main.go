@@ -1,0 +1,74 @@
+// Command server starts the SeVinde REST API.
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"sevinde/internal/app"
+	"sevinde/internal/captcha"
+	"sevinde/internal/config"
+	"sevinde/internal/db"
+	"sevinde/internal/server"
+	"sevinde/internal/storage"
+)
+
+func main() {
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if cfg.IsProduction() {
+		gin.SetMode(gin.ReleaseMode)
+	}
+	gdb, err := db.Open(cfg)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := db.AutoMigrate(gdb); err != nil {
+		log.Fatal(err)
+	}
+	st, err := storage.NewLocal(cfg.UploadDir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	deps := app.Deps{
+		DB:      gdb,
+		Cfg:     cfg,
+		Storage: st,
+		Captcha: captcha.NewGoogle(cfg.RecaptchaSecretKey, cfg.CaptchaEnabled),
+	}
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           server.New(deps),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	go func() {
+		log.Printf("SeVinde API listening on :%s (db=%s, captcha=%v)", cfg.Port, cfg.DBDriver, cfg.CaptchaEnabled)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+	}()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	<-ctx.Done()
+	log.Println("shutting down…")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("shutdown: %v", err)
+	}
+	if sqlDB, err := gdb.DB(); err == nil {
+		_ = sqlDB.Close()
+	}
+}
