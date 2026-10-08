@@ -102,6 +102,7 @@ pe SQLite și Postgres). `distance_km` apare în răspuns când clientul trimite
     category:{id,name,slug,parent_id}, city, area, lat, lng, distance_km?, views_count, favorites_count, is_promoted,
     is_favorite (dacă e autentificat), images:[{id,url,sort_order}], specs:[{key,value}], seller: User,
     published_at, expires_at, created_at, updated_at`. În liste `description` se trunchiază la 160 car.
+    În `GET /listings/:id`, pentru un apelant autentificat, `seller` include și `phone` (numărul afișat de butonul „Telefon”).
   - `Conversation`: `id, listing: Listing(scurt: id,title,price,price_label,currency,image_url,status), buyer: User, seller: User,
     other_user: User (din perspectiva apelantului), role ("buy"|"sell"), status, unread_count, last_message: Message?, last_offer: Offer?, last_message_at`.
   - `Message`: `id, conversation_id, sender_id, type, text, offer: Offer?, created_at, read_at, is_mine`.
@@ -121,43 +122,43 @@ pe SQLite și Postgres). `distance_km` apare în răspuns când clientul trimite
 | GET | `/auth/me` | ✓ | UserPrivate |
 | PATCH | `/auth/me` | ✓ | `{name?, phone?, city?, lat?, lng?, bio?}` |
 | POST | `/auth/me/avatar` | ✓ | multipart `file` → `{avatar_url}` |
-| POST | `/auth/change-password` | ✓ | `{current_password, new_password}` |
+| POST | `/auth/change-password` | ✓ | `{current_password, new_password}` → `{ok, access_token, refresh_token, expires_in}`; toate refresh token-urile vechi sunt revocate, clientul păstrează perechea nouă |
 | POST | `/auth/forgot-password` | – | `{email}` → 200 mereu (tokenul se loghează pe server în dev) |
 | POST | `/auth/reset-password` | – | `{token, new_password}` |
 | GET | `/categories` | – | arbore: `{items:[{id,name,slug,icon,sort_order,children:[...]}]}` |
 | GET | `/listings` | opț. | Căutare. Query: `q, category_id (include subcategorii), min_price, max_price, condition, accepts_offers, city, lat, lng, radius_km, sort (newest|price_asc|price_desc|nearest|popular), page, per_page, user_id, promoted`. Doar `status=active` pentru public. |
-| GET | `/listings/:id` | opț. | Incrementează `views_count` (nu pentru proprietar). Anunțurile non-active sunt vizibile doar proprietarului/adminului |
+| GET | `/listings/:id` | opț. | Incrementează `views_count` (nu pentru proprietar). Anunțurile `active`, `reserved` și `sold` sunt publice (linkuri partajate, conversații); celelalte (ciornă, expirat, eliminat…) doar proprietarului/adminului. `?lat&lng` → `distance_km`. Autentificat → `seller.phone` |
 | GET | `/listings/:id/similar` | – | 6 anunțuri din aceeași categorie |
 | POST | `/listings` | ✓ | `{title, description, category_id, price, currency?, condition, accepts_offers, city, area?, lat?, lng?, specs:[{key,value}], captcha_token, status?("draft"|"active")}` → Listing. **`captcha_token` obligatoriu** când status≠draft și captcha e activat; verificat la Google `siteverify` → altfel 400 `captcha_failed`. |
-| PUT | `/listings/:id` | proprietar | aceleași câmpuri (fără captcha) |
+| PUT | `/listings/:id` | proprietar | aceleași câmpuri; `status` poate fi `draft`/`active`. **Prima publicare a unei ciorne** (`status:"active"` pe un anunț fără `published_at`) cere `captcha_token` (altfel 400 `captcha_failed`) |
 | DELETE | `/listings/:id` | proprietar/admin | soft delete |
 | POST | `/listings/:id/images` | proprietar | multipart `files[]` (jpg/png/webp, max 8 MB fiecare, max 10 total) → `{images:[...]}` |
 | DELETE | `/listings/:id/images/:imageId` | proprietar | |
 | PUT | `/listings/:id/images/order` | proprietar | `{image_ids:[...]}` |
-| PATCH | `/listings/:id/status` | proprietar | `{status: active|reserved|sold|draft, buyer_id?}`; `sold` creează `transactions` și setează conversația pe `sold` |
-| POST | `/listings/:id/report` | ✓ | `{reason, details?}` |
-| GET | `/users/me/listings` | ✓ | `?status=` toate anunțurile proprii (orice status) |
+| PATCH | `/listings/:id/status` | proprietar | `{status: active|reserved|sold|draft, buyer_id?, captcha_token?}`; `sold` creează `transactions` (suma = oferta acceptată a cumpărătorului, dacă există) și setează conversația pe `sold`; `active` pe o ciornă nepublicată niciodată cere `captcha_token` (reactivarea unui anunț dezactivat/expirat nu) |
+| POST | `/listings/:id/report` | ✓ | `{reason, details?}`; propriul anunț → 403 |
+| GET | `/users/me/listings` | ✓ | `?status=` toate anunțurile proprii (orice status) → paginat + `counts:{active,draft,pending,reserved,sold,expired,removed}` |
 | GET | `/users/me/stats` | ✓ | `{active_listings, sold, rating, reviews_count, total_views, offers_received_pending, unread_messages}` |
 | GET | `/users/me/transactions` | ✓ | `{items:[{id, listing:{...}, role: buy|sell, amount, amount_label, other_user, created_at}]}` |
 | GET | `/users/:id` | – | User public + stats |
 | GET | `/users/:id/listings` | – | anunțuri active ale userului |
 | GET | `/users/:id/reviews` | – | `{items:[{id, rating, comment, reviewer: User, listing_title, created_at}], average, total}` |
-| POST | `/users/:id/reviews` | ✓ | `{rating, comment, listing_id?}` – nu îți poți da review singur; 1 review/reviewer/listing |
-| GET | `/favorites` | ✓ | lista Listing (cu `price_drop_label` dacă prețul a scăzut de la salvare – opțional) |
-| POST | `/favorites/:listingId` | ✓ | idempotent |
+| POST | `/users/:id/reviews` | ✓ | `{rating, comment, listing_id?}` – nu îți poți da review singur (422); doar dacă ai o conversație sau o tranzacție cu vânzătorul (altfel 403); 1 review/reviewer/listing (409) |
+| GET | `/favorites` | ✓ | listă paginată de Listing (cu `old_price`/`price_drop_label` dacă prețul a scăzut de la salvare) |
+| POST | `/favorites/:listingId` | ✓ | idempotent → `{listing_id, is_favorite, favorites_count}` (idem `DELETE`) |
 | DELETE | `/favorites/:listingId` | ✓ | |
-| GET | `/saved-searches` | ✓ | `{items:[{..., filters_label ("Sub 1 500 lei · până la 5 km · Cluj-Napoca"), new_count}]}` |
+| GET | `/saved-searches` | ✓ | `{items:[{..., filters_label ("Sub 1 500 lei · până la 5 km · Cluj-Napoca"), new_count}], total, new_total}` |
 | POST | `/saved-searches` | ✓ | `{query?, category_id?, min_price?, max_price?, condition?, accepts_offers?, city?, lat?, lng?, radius_km?, alerts_enabled}` |
 | PATCH | `/saved-searches/:id` | ✓ | orice câmp (ex. `alerts_enabled`) |
 | DELETE | `/saved-searches/:id` | ✓ | |
 | POST | `/saved-searches/:id/seen` | ✓ | setează `last_seen_at=now` |
-| GET | `/conversations` | ✓ | `?role=buy|sell` (implicit toate) sortate după `last_message_at` desc |
+| GET | `/conversations` | ✓ | `?role=buy|sell` (implicit toate) sortate după `last_message_at` desc → paginat (`per_page` max 100) + `counts:{buy, sell, buy_unread, sell_unread}` |
 | POST | `/conversations` | ✓ | `{listing_id}` → găsește sau creează (buyer = apelant; proprietarul nu poate deschide cu sine) |
 | GET | `/conversations/:id` | participant | Conversation |
-| GET | `/conversations/:id/messages` | participant | `?after_id=&before_id=&limit=50` crescător după id |
+| GET | `/conversations/:id/messages` | participant | `?after_id=&before_id=&limit=50` → `{items (crescător după id), has_more}`; fără `after_id` întoarce **ultimele** `limit` mesaje (`has_more` = există mai vechi, se cer cu `before_id`) |
 | POST | `/conversations/:id/messages` | participant | `{text}` → Message; actualizează `last_message_*`, unread al celuilalt, notificare |
 | POST | `/conversations/:id/read` | participant | marchează citite |
-| POST | `/conversations/:id/offers` | participant | `{amount}` → Offer (+ Message type `offer`); ofertele `pending` anterioare ale aceluiași user devin `countered` |
+| POST | `/conversations/:id/offers` | participant | `{amount}` → Offer + `message` (mesajul `offer` creat) + `conversation_status`; ofertele `pending` anterioare ale aceluiași user devin `countered`. Același format îl întorc accept/decline/counter |
 | POST | `/offers/:id/accept` | destinatar | status `accepted`, conversația → `reserved`, listing → `reserved`, mesaj sistem „Ofertă acceptată · 1 900 lei” |
 | POST | `/offers/:id/decline` | destinatar | status `declined` |
 | POST | `/offers/:id/counter` | destinatar | `{amount}` → oferta veche `countered`, ofertă nouă de la destinatar |

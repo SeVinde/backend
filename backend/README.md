@@ -181,6 +181,8 @@ serialize.Offer(&o)               // amount_label
 ```
 
 `Listing` mai conține câmpurile auxiliare `cover_url`, `category_id`, `user_id`, `buyer_id`.
+`GET /listings/:id` adaugă `seller.phone` doar pentru un apelant autentificat (`User` public nu are telefon);
+anonimii văd butonul „Telefon” ca invitație la login.
 
 ### 5. `storage`
 

@@ -170,7 +170,12 @@ func (h *handler) get(c *gin.Context) {
 		l.ViewsCount++
 	}
 	fav := serialize.FavoriteSet(db, viewer, []uint{l.ID})
-	httpx.OK(c, http.StatusOK, serialize.ListingWithSellerStats(db, l, viewer, fav, distanceFromQuery(c, l)))
+	resp := serialize.ListingWithSellerStats(db, l, viewer, fav, distanceFromQuery(c, l))
+	// The seller's phone is shown only to signed-in viewers (SPEC §5.4).
+	if seller, ok := resp["seller"].(gin.H); ok && viewer != 0 {
+		seller["phone"] = l.User.Phone
+	}
+	httpx.OK(c, http.StatusOK, resp)
 }
 
 func (h *handler) similar(c *gin.Context) {

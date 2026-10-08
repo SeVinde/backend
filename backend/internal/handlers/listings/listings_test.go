@@ -139,6 +139,25 @@ func TestCreateAndGet(t *testing.T) {
 	}
 }
 
+func TestGetSellerPhoneOnlyForSignedIn(t *testing.T) {
+	r, deps := testutil.NewTestServer(t)
+	c := seedCats(t, deps.DB)
+	token, seller := testutil.RegisterAndLogin(t, r, "seller@example.com")
+	must(t, deps.DB.Model(&models.User{}).Where("id = ?", seller.ID).Update("phone", "0722 123 456").Error)
+	m := create(t, r, token, body(c.phones.ID, "iPhone 13, 128 GB, baterie 89%", 2100, nil))
+	path := fmt.Sprintf("/api/v1/listings/%d", id(m))
+
+	anon := testutil.Decode(t, testutil.DoJSON(t, r, "GET", path, nil, ""))
+	if _, ok := anon["seller"].(map[string]any)["phone"]; ok {
+		t.Fatalf("phone must be absent for anonymous: %v", anon["seller"])
+	}
+	viewer, _ := testutil.RegisterAndLogin(t, r, "buyer@example.com")
+	got := testutil.Decode(t, testutil.DoJSON(t, r, "GET", path, nil, viewer))
+	if got["seller"].(map[string]any)["phone"] != "0722 123 456" {
+		t.Fatalf("phone for signed-in viewer: %v", got["seller"])
+	}
+}
+
 func TestCreateValidationAndCaptcha(t *testing.T) {
 	r, deps := testutil.NewTestServerWith(t, func(d *app.Deps) { d.Captcha = captcha.Static{Result: false} })
 	c := seedCats(t, deps.DB)
