@@ -276,3 +276,57 @@ Trecerea în `sold` (și conversația → `sold`) o face modulul listings (`PATC
 **Notificări.** `GET /notifications?page&per_page&unread=1` (cele mai noi primele) → listă paginată +
 `unread_count`; fiecare are `data` decodat ca obiect (ex. `{conversation_id, listing_id, offer_id}`).
 `POST /notifications/:id/read` (al altuia → 404), `POST /notifications/read-all` → `{updated, unread_count:0}`.
+
+---
+
+## Admin API
+
+Pachetul `internal/handlers/admin`, grupul `/api/v1/admin` (`RequireAuth` + `RequireAdmin`; non-admin → 403,
+anonim → 401). Registrul de tabele (`registry.go`) derivă coloanele prin reflecție din modelele GORM.
+
+**Schema** – `GET /admin/schema`:
+
+```json
+{"order": ["users", "listings", "..."],
+ "tables": {"users": {"name": "users", "label": "Utilizatori", "primary_key": "id", "label_field": "name",
+   "soft_delete": true, "searchable": ["email","name","phone","city"], "filterable": ["id","email","role", "..."],
+   "extra_fields": ["listings_count"],
+   "actions": [{"name": "ban", "label": "Blochează", "confirm": true}, {"name": "restore", "label": "Restaurează", "confirm": false}],
+   "columns": [{"name": "role", "label": "Rol", "type": "enum", "enum": ["user","admin"], "editable": true, "required": false,
+                "nullable": false, "sortable": true, "filterable": true},
+               {"name": "listing_id", "type": "int", "relation": {"table": "listings", "label_field": "title", "display_key": "listing_title"}, "...": "..."},
+               {"name": "password", "type": "string", "write_only": true, "editable": true, "required": true}]}}}
+```
+
+Tipuri: `string|int|float|bool|datetime|enum|text|json`; opțional `min`/`max` (ex. `reviews.rating` 1–5).
+`password_hash` nu apare niciodată; `token_hash` (refresh_tokens, password_resets) e read-only și afișat ca prefix
+de 8 caractere + „…”. `users.password` e virtual (scriere în clar → bcrypt). `required` = obligatoriu la creare.
+O acțiune se apelează `POST /admin/<table>/:id/<action.name>`.
+
+**CRUD generic** pentru `users, listings, categories, listing_images, listing_specs, favorites, saved_searches,
+conversations, messages, offers, reviews, reports, transactions, notifications, refresh_tokens, password_resets`:
+
+| Rută | Descriere |
+|---|---|
+| `GET /admin/<t>` | `page, per_page (max 100), q` (LIKE case-insensitive pe `searchable` + `id` exact), `sort` (orice coloană, implicit `id`), `order=asc\|desc` (implicit desc), filtre de egalitate `?status=active&user_id=3` (`null` → IS NULL), `created_from/created_to` (dată sau ISO; data simplă = ziua inclusiv), `include_deleted=1` / `only_deleted=1` (doar tabele soft) → `{items,total,page,per_page}`. Filtru invalid / coloană de sortare necunoscută → 422 |
+| `GET /admin/<t>/:id` | rândul (inclusiv soft-șters) + relații preîncărcate (`listings`: `images`, `specs`; `messages`: `offer`) |
+| `POST /admin/<t>` | JSON → model; cheile necunoscute/read-only sunt ignorate; 422 cu `fields`, 409 pe unique/FK. `listings.ref` se generează dacă lipsește; listing creat `active` primește `published_at`/`expires_at` |
+| `PATCH /admin/<t>/:id` | actualizare parțială doar pe coloanele editabile (`null` permis pe cele nullable) |
+| `DELETE /admin/<t>/:id` | soft (users, listings) sau definitiv (`?hard=1` / tabele fără soft delete) → `{deleted, hard, id}`; FK RESTRICT → 409 |
+| `POST /admin/<t>/:id/restore` | doar users/listings: anulează soft delete |
+
+Rândurile sunt modelele brute (fără relații) + câmpuri derivate: pentru fiecare FK spre users/listings/categories
+`<fk fără _id>_name|_title` (ex. `user_name`, `listing_title`, `category_name`, `buyer_name`, `seller_name`,
+`sender_name`, `resolved_by_name`, `parent_name`), `cover_url` la listings, `listings_count` la users.
+
+**Acțiuni**: `POST /admin/users/:id/ban|unban|make-admin` (ban revocă refresh token-urile; auto-ban → 422),
+`/admin/listings/:id/approve` (→ active, `published_at=now`, `expires_at=+60z`; deja active/sold → 409),
+`/remove` (→ removed), `/promote` (toggle `is_promoted`), `/admin/reports/:id/resolve|dismiss` (`resolved_by` = adminul).
+Toate întorc rândul actualizat. Adminul nu își poate șterge contul, retrage rolul sau seta `status=banned` pe sine (422).
+
+**Statistici**: `GET /admin/stats/overview` (câmpurile din SPEC + `listings_pending`; `top_categories`:
+`[{category_id, category, slug, count}]` – top 8 categorii rădăcină după anunțurile active; `latest_listings`/`latest_users`:
+8 rânduri în formatul managerului). `GET /admin/stats/timeseries?metric=users|listings|messages|offers|transactions|views&days=30`
+(1–365) → `{metric, days, total, points:[{date:"2026-10-01", value}]}`, câte un punct pe zi (UTC, inclusiv azi, 0 pentru
+zilele fără date); gruparea se face în Go. `views` = suma `views_count` a anunțurilor create în ziua respectivă
+(nu există istoric de vizualizări).
