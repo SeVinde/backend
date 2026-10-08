@@ -1,0 +1,25 @@
+# Go
+backend/bin/
+backend/data/
+backend/.env
+*.db
+*.db-journal
+# Node
+node_modules/
+admin/dist/
+.vite/
+# Flutter
+mobile/.dart_tool/
+mobile/build/
+mobile/.flutter-plugins*
+mobile/.packages
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/android/.gradle/
+mobile/android/local.properties
+mobile/**/*.iml
+# OS/editors
+.DS_Store
+.idea/
+.vscode/
+*.log
