@@ -58,6 +58,7 @@ export const TABLE_LABELS: Record<AdminTable, string> = {
   reports: 'Rapoarte',
   transactions: 'Tranzacții',
   notifications: 'Notificări',
+  pages: 'Pagini',
   refresh_tokens: 'Refresh tokens',
   password_resets: 'Resetări parolă',
 }
@@ -80,6 +81,7 @@ export const TABLE_SINGULAR: Record<AdminTable, string> = {
   reports: 'raport',
   transactions: 'tranzacție',
   notifications: 'notificare',
+  pages: 'pagină',
   refresh_tokens: 'refresh token',
   password_resets: 'resetare parolă',
 }
@@ -165,6 +167,7 @@ export const COLUMN_LABELS: Record<string, string> = {
   details: 'Detalii',
   resolved_by: 'Rezolvat de',
   body: 'Conținut',
+  is_published: 'Publicată',
   data: 'Date (JSON)',
   created_at: 'Creat la',
   updated_at: 'Actualizat la',

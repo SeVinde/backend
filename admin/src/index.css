@@ -87,3 +87,47 @@ body {
   overflow: visible;
   max-width: none;
 }
+
+/* Previzualizare Markdown (pagini de conținut) */
+.sv-markdown {
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.6;
+}
+.sv-markdown h1 {
+  font-size: 1.6rem;
+  margin-top: 0;
+}
+.sv-markdown h2 {
+  font-size: 1.25rem;
+}
+.sv-markdown h3 {
+  font-size: 1.05rem;
+}
+.sv-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.sv-markdown th,
+.sv-markdown td {
+  border: 1px solid var(--mantine-color-default-border);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.sv-markdown-editor textarea {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* Fotografiile anunțului (drawer) */
+.sv-photo {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--mantine-color-default-border);
+}
+.sv-photo-cover {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}

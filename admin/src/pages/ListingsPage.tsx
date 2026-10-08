@@ -1,5 +1,6 @@
 import { ActionIcon, Badge, Group, Menu, Select, Stack, Text, Tooltip } from '@mantine/core'
 import { IconCheck, IconEye, IconRocket, IconX } from '@tabler/icons-react'
+import { useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { approveListing, promoteListing, removeListing } from '../api/admin'
 import type { Row } from '../api/types'
@@ -9,20 +10,24 @@ import { ListingPreviewDrawer } from '../components/ListingPreviewDrawer'
 import { TableManager, type RowActionContext } from '../components/TableManager'
 import { formatPrice } from '../lib/format'
 import { approveLabel } from '../lib/listing'
-import { categoryOptions, useAllCategories } from '../lib/hooks'
+import { categoryTreeOptions } from '../lib/categories'
+import { useAllCategories } from '../lib/hooks'
 
 function s(v: unknown) {
   return v === null || v === undefined ? '' : String(v)
 }
 
+/** Filtrul de categorie: arborele părinte › copil; o categorie părinte include subcategoriile (filtrat pe server). */
 function CategoryFilter() {
   const [params, setParams] = useSearchParams()
   const cats = useAllCategories()
+  const options = useMemo(() => categoryTreeOptions(cats.data), [cats.data])
+  const byValue = useMemo(() => new Map(options.map((o) => [o.value, o])), [options])
   return (
     <Select
       aria-label="Filtru categorie"
       placeholder="Toate categoriile"
-      data={categoryOptions(cats.data)}
+      data={options.map((o) => ({ value: o.value, label: o.label }))}
       value={params.get('category_id')}
       onChange={(v) =>
         setParams(
@@ -36,10 +41,34 @@ function CategoryFilter() {
           { replace: true },
         )
       }
+      renderOption={({ option, checked }) => {
+        const o = byValue.get(option.value)
+        const depth = o?.depth ?? 0
+        return (
+          <Group gap={6} wrap="nowrap" pl={depth * 14} w="100%">
+            {depth > 0 && (
+              <Text span c="dimmed" size="sm">
+                ↳
+              </Text>
+            )}
+            <Text size="sm" fw={depth === 0 ? 600 : 400} style={{ flex: 1 }}>
+              {o?.name ?? option.label}
+            </Text>
+            {o && o.childCount > 0 && (
+              <Text span size="xs" c="dimmed">
+                + subcategorii
+              </Text>
+            )}
+            {checked && <IconCheck size={14} />}
+          </Group>
+        )
+      }}
       searchable
       clearable
-      w={240}
+      w={280}
+      maxDropdownHeight={360}
       nothingFoundMessage="Nicio categorie"
+      comboboxProps={{ withinPortal: true }}
     />
   )
 }
@@ -79,7 +108,8 @@ export function ListingsPage() {
       columns={['cover', 'id', 'title', 'price', 'status', 'category_id', 'user_id', 'city', 'views_count', 'created_at']}
       filterColumns={['status', 'condition', 'is_promoted']}
       defaultSort={{ sort: 'created_at', order: 'desc' }}
-      headerActions={<CategoryFilter />}
+      toolbarFilters={<CategoryFilter />}
+      toolbarFilterKeys={['category_id']}
       renderers={{
         cover: (row) => <ListingCover row={row} />,
         title: (row) => (

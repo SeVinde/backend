@@ -88,6 +88,13 @@ export interface TableManagerProps {
   /** Conținut/acțiuni suplimentare în drawer-ul implicit. */
   viewExtra?: (row: Row, ctx: RowActionContext) => ReactNode
   viewActions?: (row: Row, ctx: RowActionContext) => ReactNode
+  /** Coloane omise din tabelul drawer-ului implicit. */
+  viewHiddenFields?: string[]
+  viewSize?: string
+  /** Filtre suplimentare în bara de unelte (ex. arborele de categorii). */
+  toolbarFilters?: ReactNode
+  /** Parametrii URL gestionați de `toolbarFilters` (nu mai apar ca etichete de filtru). */
+  toolbarFilterKeys?: string[]
   /** Coloane cu filtre select (implicit: enum + bool). */
   filterColumns?: string[]
   canCreate?: boolean
@@ -138,6 +145,10 @@ export function TableManager(props: TableManagerProps) {
     renderView,
     viewExtra,
     viewActions,
+    viewHiddenFields,
+    viewSize,
+    toolbarFilters,
+    toolbarFilterKeys,
     canCreate = true,
     canEdit = true,
     canDelete = true,
@@ -307,7 +318,7 @@ export function TableManager(props: TableManagerProps) {
       })
       .map((c) => c.name)
       .slice(0, 4)
-  const extraFilters = Object.entries(filters).filter(([k]) => !filterCols.includes(k))
+  const extraFilters = Object.entries(filters).filter(([k]) => !filterCols.includes(k) && !toolbarFilterKeys?.includes(k))
   const hasActiveFilters = Boolean(q) || Object.keys(filters).length > 0 || deletedMode !== 'active'
   const labelOf = (name: string) => {
     const col = schema.columns.find((c) => c.name === name)
@@ -372,6 +383,7 @@ export function TableManager(props: TableManagerProps) {
               }
               style={{ flex: '1 1 220px', maxWidth: 360 }}
             />
+            {toolbarFilters}
             {filterCols.map((name) => {
               const col = schema.columns.find((c) => c.name === name)
               if (!col) return null
@@ -397,6 +409,11 @@ export function TableManager(props: TableManagerProps) {
                 />
               )
             })}
+            {hasActiveFilters && query.data && (
+              <Text size="sm" c="dimmed" className="tabular" data-testid="filtered-total">
+                {formatNumber(total)} {total === 1 ? 'rezultat' : 'rezultate'}
+              </Text>
+            )}
             <Group gap={6} ml="auto" wrap="nowrap">
               {softDelete && (
                 <SegmentedControl
@@ -640,6 +657,8 @@ export function TableManager(props: TableManagerProps) {
           onRestore={canRestore ? restore : undefined}
           extra={viewExtra ? (row) => viewExtra(row, ctx) : undefined}
           actions={viewActions ? (row) => viewActions(row, ctx) : undefined}
+          hiddenFields={viewHiddenFields}
+          size={viewSize}
         />
       )}
 

@@ -125,7 +125,7 @@ func TestSchema(t *testing.T) {
 	expect(t, code, 200, body)
 	tables := body["tables"].(map[string]any)
 	want := []string{"users", "listings", "categories", "listing_images", "listing_specs", "favorites", "saved_searches",
-		"conversations", "messages", "offers", "reviews", "reports", "transactions", "notifications", "refresh_tokens", "password_resets"}
+		"conversations", "messages", "offers", "reviews", "reports", "transactions", "notifications", "pages", "refresh_tokens", "password_resets"}
 	if len(tables) != len(want) || len(body["order"].([]any)) != len(want) {
 		t.Fatalf("tables: %d", len(tables))
 	}

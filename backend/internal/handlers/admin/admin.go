@@ -35,6 +35,9 @@ func Register(api *gin.RouterGroup, deps app.Deps) {
 	g.POST("/listings/:id/approve", h.listingApprove)
 	g.POST("/listings/:id/remove", h.listingRemove)
 	g.POST("/listings/:id/promote", h.listingPromote)
+	g.POST("/listings/:id/images", h.listingImagesUpload)
+	g.PUT("/listings/:id/images/order", h.listingImagesOrder)
+	g.DELETE("/listings/:id/images/:imageId", h.listingImagesDelete)
 	g.POST("/reports/:id/resolve", h.reportResolve)
 	g.POST("/reports/:id/dismiss", h.reportDismiss)
 

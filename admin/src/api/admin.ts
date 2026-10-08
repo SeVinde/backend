@@ -28,6 +28,7 @@ export const ADMIN_TABLES = [
   'reports',
   'transactions',
   'notifications',
+  'pages',
   'refresh_tokens',
   'password_resets',
 ] as const
@@ -168,3 +169,41 @@ export const removeListing = (id: ID) => action<Row>(`listings/${id}/remove`)
 export const promoteListing = (id: ID) => action<Row>(`listings/${id}/promote`)
 export const resolveReport = (id: ID) => action<Row>(`reports/${id}/resolve`)
 export const dismissReport = (id: ID) => action<Row>(`reports/${id}/dismiss`)
+
+// ---------- Fotografiile anunțurilor ----------
+
+/** Imaginea unui anunț (`serialize.Image`, URL absolut). */
+export interface ListingImage {
+  id: number
+  url: string
+  sort_order: number
+  width: number
+  height: number
+}
+
+interface ImagesResponse {
+  images: ListingImage[]
+}
+
+/** `POST /admin/listings/:id/images` (multipart `files[]`) → toate imaginile anunțului. */
+export async function uploadListingImages(listingId: ID, files: File[]): Promise<ListingImage[]> {
+  const form = new FormData()
+  for (const f of files) form.append('files[]', f, f.name)
+  // Content-Type multipart: axios lasă browserul să adauge boundary-ul.
+  const { data } = await api.post<ImagesResponse>(`/admin/listings/${listingId}/images`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+  return data.images
+}
+
+/** `DELETE /admin/listings/:id/images/:imageId` (șterge și fișierul). */
+export async function deleteListingImage(listingId: ID, imageId: ID): Promise<ListingImage[]> {
+  const { data } = await api.delete<ImagesResponse>(`/admin/listings/${listingId}/images/${imageId}`)
+  return data.images
+}
+
+/** `PUT /admin/listings/:id/images/order` – toate id-urile, în ordinea dorită (prima = copertă). */
+export async function reorderListingImages(listingId: ID, imageIds: ID[]): Promise<ListingImage[]> {
+  const { data } = await api.put<ImagesResponse>(`/admin/listings/${listingId}/images/order`, { image_ids: imageIds })
+  return data.images
+}

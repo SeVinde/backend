@@ -3,6 +3,7 @@ import {
   IconBell,
   IconCategory,
   IconCoins,
+  IconFileText,
   IconFlag,
   IconHeart,
   IconKey,
@@ -46,6 +47,7 @@ export const NAV_GROUPS: NavGroup[] = [
       t('listing_images', IconPhoto),
       t('listing_specs', IconListDetails),
       t('reports', IconFlag),
+      t('pages', IconFileText),
     ],
   },
   {

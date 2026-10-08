@@ -61,7 +61,7 @@ cmd/server        pornește API-ul (graceful shutdown)
 cmd/seed          rulează seed-ul (internal/seed) o dată
 internal/seed     seed idempotent: admin + useri demo, categorii, 33 anunțuri cu imagini PNG generate, favorite, căutări salvate,
                   recenzii, tranzacții, rapoarte, 5 conversații cu oferte + notificări (conversations.go, sărit dacă există
-                  conversații); folosit și de server când SEED_ON_START=true
+                  conversații), pagini de conținut (pages.go); folosit și de server când SEED_ON_START=true
 internal/app      Deps (DB, Cfg, Storage, Captcha) – NU importă handler-e
 internal/config   încărcare env (+ .env opțional)
 internal/db       Open(cfg), OpenSQLite(dsn, gcfg), AutoMigrate(db)
@@ -71,6 +71,7 @@ internal/auth     bcrypt, JWT, refresh tokens, middleware-uri
 internal/ratelimit limiter în memorie (fereastră glisantă) + middleware
 internal/serialize obiectele JSON din SPEC §3 (User, Listing, Conversation, Message, Offer…)
 internal/storage  Storage + LocalStorage (jpg/png/webp, max 8 MB, nume uuid)
+internal/images   upload/ștergere/reordonare imagini anunț (comun pentru /listings/:id/images și /admin/listings/:id/images)
 internal/captcha  Verifier (Google siteverify) + Static (fake pentru teste)
 internal/geo      Haversine, BoundingBox, Cities (~44 orașe), FindCity
 internal/search   căutarea de anunțuri comună (GET /listings + saved searches): Filters, Apply, Find, Count, Label, ExpireDue
@@ -371,11 +372,11 @@ de 8 caractere + „…”. `users.password` e virtual (scriere în clar → bcr
 O acțiune se apelează `POST /admin/<table>/:id/<action.name>`.
 
 **CRUD generic** pentru `users, listings, categories, listing_images, listing_specs, favorites, saved_searches,
-conversations, messages, offers, reviews, reports, transactions, notifications, refresh_tokens, password_resets`:
+conversations, messages, offers, reviews, reports, transactions, notifications, pages, refresh_tokens, password_resets`:
 
 | Rută | Descriere |
 |---|---|
-| `GET /admin/<t>` | `page, per_page (max 100), q` (LIKE case-insensitive pe `searchable` + `id` exact), `sort` (orice coloană, implicit `id`), `order=asc\|desc` (implicit desc), filtre de egalitate `?status=active&user_id=3` (`null` → IS NULL), `created_from/created_to` (dată sau ISO; data simplă = ziua inclusiv), `include_deleted=1` / `only_deleted=1` (doar tabele soft) → `{items,total,page,per_page}`. Filtru invalid / coloană de sortare necunoscută → 422 |
+| `GET /admin/<t>` | `page, per_page (max 100), q` (LIKE case-insensitive pe `searchable` + `id` exact), `sort` (orice coloană, implicit `id`), `order=asc\|desc` (implicit desc), filtre de egalitate `?status=active&user_id=3` (`null` → IS NULL; excepție: la `listings`, `category_id=X` include toate subcategoriile lui X – `categories.DescendantIDs`), `created_from/created_to` (dată sau ISO; data simplă = ziua inclusiv), `include_deleted=1` / `only_deleted=1` (doar tabele soft) → `{items,total,page,per_page}`. Filtru invalid / coloană de sortare necunoscută → 422 |
 | `GET /admin/<t>/:id` | rândul (inclusiv soft-șters) + relații preîncărcate (`listings`: `images`, `specs`; `messages`: `offer`) |
 | `POST /admin/<t>` | JSON → model; cheile necunoscute/read-only sunt ignorate; 422 cu `fields`, 409 pe unique/FK. `listings.ref` se generează dacă lipsește; listing creat `active` primește `published_at`/`expires_at` |
 | `PATCH /admin/<t>/:id` | actualizare parțială doar pe coloanele editabile (`null` permis pe cele nullable) |
@@ -385,6 +386,21 @@ conversations, messages, offers, reviews, reports, transactions, notifications, 
 Rândurile sunt modelele brute (fără relații) + câmpuri derivate: pentru fiecare FK spre users/listings/categories
 `<fk fără _id>_name|_title` (ex. `user_name`, `listing_title`, `category_name`, `buyer_name`, `seller_name`,
 `sender_name`, `resolved_by_name`, `parent_name`), `cover_url` la listings, `listings_count` la users.
+
+**Pagini de conținut** (`pages`, eticheta „Pagini”): `slug` (unic, normalizat la litere mici, doar `[a-z0-9-]` →
+altfel 422), `title`, `body` (Markdown, tip `text`), `is_published`, `sort_order`; căutare pe slug/title. Seed-ul
+(`internal/seed/pages.go`) creează `terms`, `privacy`, `help`, `about` doar dacă lipsesc (editările din admin rămân).
+Public: `GET /api/v1/pages` → `{items:[{slug,title,sort_order}]}` (doar publicate) și `GET /api/v1/pages/:slug` →
+`{slug,title,body,updated_at}` (nepublicată/inexistentă → 404) – pachetul `internal/handlers/pages`.
+
+**Fotografiile anunțurilor** (aceleași reguli ca rutele publice `/listings/:id/images*`, cod comun în
+`internal/images`; funcționează și pe anunțuri soft-șterse; anunț inexistent → 404):
+
+| Rută | Descriere |
+|---|---|
+| `POST /admin/listings/:id/images` | multipart `files[]` (sau `files`/`file`), jpg/png/webp detectat după conținut, max 8 MB/fișier, max 10 imagini/anunț; adăugate după cele existente, cu `width/height` detectate; totul sau nimic → 201 `{images:[{id,url,sort_order,width,height}]}` (URL absolut). 422 `fields.files` la tip/mărime/limită |
+| `DELETE /admin/listings/:id/images/:imageId` | șterge rândul și fișierul din storage → `{images:[...]}`; imagine a altui anunț → 404 |
+| `PUT /admin/listings/:id/images/order` | `{image_ids:[...]}` – toate imaginile anunțului, fiecare o dată (altfel 422 `fields.image_ids`); prima = copertă (`cover_url`) → `{images:[...]}` |
 
 **Acțiuni**: `POST /admin/users/:id/ban|unban|make-admin` (ban revocă refresh token-urile; auto-ban → 422),
 `/admin/listings/:id/approve` (→ active, `published_at=now`, `expires_at=+60z`; deja active/sold → 409),

@@ -66,6 +66,8 @@ Toate tabelele au `created_at`, `updated_at`; cele marcate (soft) au `deleted_at
   când s-a trimis avertizarea „expiră în N zile” pentru `expires_at` curent).
 - **listing_images**: listing_id, url, sort_order, width, height. (max 10 / anunț; prima = copertă)
 - **listing_specs**: listing_id, key, value, sort_order. (ex. „Marcă” → „Pegas”)
+- **pages**: slug (unique, `[a-z0-9-]`), title, body (Markdown, text), is_published bool (implicit true), sort_order.
+  Pagini de conținut: `terms`, `privacy`, `help`, `about` (seed idempotent – creează doar slug-urile lipsă, nu suprascrie editările din admin).
 - **favorites**: user_id, listing_id (unique pereche).
 - **saved_searches**: user_id, query, category_id (nullable), min_price, max_price (nullable),
   condition (nullable), accepts_offers (nullable bool), city, lat, lng, radius_km (nullable),
@@ -174,6 +176,8 @@ pe SQLite și Postgres). `distance_km` apare în răspuns când clientul trimite
 | POST | `/notifications/:id/read` | ✓ | |
 | POST | `/notifications/read-all` | ✓ | |
 | GET | `/cities` | – | `{items:[{name, county, lat, lng}]}` ~40 orașe mari din România (hardcodat) |
+| GET | `/pages` | – | `{items:[{slug, title, sort_order}]}` – doar paginile publicate, după `sort_order` |
+| GET | `/pages/:slug` | – | `{slug, title, body (Markdown), updated_at}`; inexistentă sau nepublicată → 404 |
 
 Expirare: un job periodic (`EXPIRY_JOB_INTERVAL`, implicit 1h) trece anunțurile `active` cu `expires_at` depășit în
 `expired` și trimite notificarea `listing` „Anunțul «…» a expirat. Îl poți reactiva din Anunțurile mele.”; cu 3 zile
@@ -187,10 +191,14 @@ Rate limit: `POST /auth/*` 10/min/IP, `POST /listings` 20/oră/user, `POST /auth
 
 - `GET /stats/overview` → `{users_total, users_new_7d, listings_total, listings_active, listings_new_7d, listings_sold, conversations_total, messages_total, offers_total, offers_accepted, reports_open, reviews_total, transactions_total, transactions_volume, views_total, top_categories:[{category, count}], latest_listings:[...], latest_users:[...]}`
 - `GET /stats/timeseries?metric=users|listings|messages|offers|transactions&days=30` → `{points:[{date:"2026-10-01", value: 12}]}`
-- Manager generic pentru fiecare tabelă: `users, listings, categories, listing_images, listing_specs, favorites, saved_searches, conversations, messages, offers, reviews, reports, transactions, notifications, refresh_tokens`:
-  - `GET /<table>?page&per_page&q&sort&order&<câmp>=valoare` (q = căutare text pe câmpurile relevante; filtre egalitate pe câmpuri simple; include `deleted` soft-șterse dacă `include_deleted=1`)
+- Manager generic pentru fiecare tabelă: `users, listings, categories, listing_images, listing_specs, favorites, saved_searches, conversations, messages, offers, reviews, reports, transactions, notifications, pages, refresh_tokens, password_resets`:
+  - `GET /<table>?page&per_page&q&sort&order&<câmp>=valoare` (q = căutare text pe câmpurile relevante; filtre egalitate pe câmpuri simple; include `deleted` soft-șterse dacă `include_deleted=1`). Excepție: `GET /listings?category_id=X` include și subcategoriile lui X (toți descendenții).
   - `GET /<table>/:id`, `POST /<table>`, `PATCH /<table>/:id`, `DELETE /<table>/:id` (`?hard=1` pentru ștergere definitivă)
   - `GET /schema` → descrierea coloanelor fiecărei tabele (`{tables:{users:{columns:[{name,type,editable,enum:[...]?}]}}}`) ca admin-ul să poată genera formulare.
+- Fotografiile unui anunț (orice anunț, inclusiv soft-șters; aceleași reguli ca rutele publice):
+  - `POST /listings/:id/images` – multipart `files[]` (jpg/png/webp, max 8 MB fiecare, max 10 total) → 201 `{images:[{id,url,sort_order,width,height}]}`
+  - `DELETE /listings/:id/images/:imageId` – șterge rândul și fișierul → `{images:[...]}`
+  - `PUT /listings/:id/images/order` – `{image_ids:[...]}` (toate imaginile, o singură dată; prima = copertă) → `{images:[...]}`
 - Acțiuni: `POST /users/:id/ban`, `/users/:id/unban`, `/users/:id/make-admin`, `/listings/:id/approve` (pending→active), `/listings/:id/remove`, `/listings/:id/promote` (toggle), `/reports/:id/resolve`, `/reports/:id/dismiss`.
 - Adminul se autentifică prin același `POST /auth/login`; `GET /auth/me` trebuie să întoarcă `role: "admin"`.
 
@@ -253,7 +261,11 @@ Config API: `--dart-define=API_BASE_URL=http://localhost:8080` (Android emulator
 Login (doar role admin) → layout cu sidebar (AppShell): **Dashboard** (carduri KPI + grafice linie
 useri/anunțuri/mesaje pe 30 zile + bar top categorii + tabele „ultimele anunțuri / useri”),
 **Utilizatori** (tabel cu căutare, filtre rol/status, acțiuni ban/unban/make-admin, editare, ștergere),
-**Anunțuri** (tabel cu imagini, filtre status/categorie, approve/remove/promote, editare, preview),
+**Anunțuri** (tabel cu imagini, filtre status/categorie – arbore părinte › copil, o categorie părinte include
+subcategoriile –, approve/remove/promote, editare, preview cu secțiunea „Fotografii”: upload drag & drop, ștergere cu
+confirmare, mutare stânga/dreapta, prima = copertă),
+**Pagini** (termeni, confidențialitate, ajutor, despre: editare Markdown într-un Textarea mare cu comutator
+Editare/Previzualizare, previzualizare randată și sanitizată – `marked` + `dompurify` – în drawer, publică/ascunde),
 **Categorii** (arbore cu adăugare/editare/ștergere/ordine), **Rapoarte** (resolve/dismiss, link la anunț),
 **Conversații & Mesaje**, **Oferte**, **Recenzii**, **Căutări salvate**, **Tranzacții**, **Notificări**,
 **Imagini anunțuri**, **Specificații**, **Favorite**, **Refresh tokens** — toate pe un component generic

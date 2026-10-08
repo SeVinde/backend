@@ -3,7 +3,10 @@ import {
   Group,
   JsonInput,
   NumberInput,
+  Paper,
   PasswordInput,
+  SegmentedControl,
+  ScrollArea,
   Select,
   SimpleGrid,
   Stack,
@@ -13,15 +16,77 @@ import {
   TextInput,
 } from '@mantine/core'
 import { DateTimePicker } from '@mantine/dates'
-import { useForm } from '@mantine/form'
+import { useForm, type UseFormReturnType } from '@mantine/form'
 import { useMemo, useState } from 'react'
 import type { AdminTable } from '../api/admin'
 import { ApiError } from '../api/client'
 import type { Row, TableSchema } from '../api/types'
-import { buildFields, defaultValue, toFormValue, toPayloadValue, type FormField, type FormValue } from '../lib/formFields'
+import { buildFields, defaultValue, isMarkdownField, toFormValue, toPayloadValue, type FormField, type FormValue } from '../lib/formFields'
 import { categoryOptions, useAllCategories } from '../lib/hooks'
-import { truncate } from '../lib/format'
+import { formatNumber, truncate } from '../lib/format'
 import { enumLabel, relationTable, schemaColumnLabel } from '../lib/schema'
+import { MarkdownPreview } from './MarkdownPreview'
+
+/** Textarea mare pentru Markdown, cu comutator Editare / Previzualizare. */
+function MarkdownField({
+  label,
+  required,
+  inputProps,
+}: {
+  label: string
+  required: boolean
+  inputProps: ReturnType<UseFormReturnType<Record<string, FormValue>>['getInputProps']>
+}) {
+  const [mode, setMode] = useState<'edit' | 'preview'>('edit')
+  const value = (inputProps.value as string) ?? ''
+  return (
+    <Stack gap={6}>
+      <Group justify="space-between" align="flex-end">
+        <Text size="sm" fw={500}>
+          {label}
+          {required && (
+            <Text span c="red">
+              {' '}
+              *
+            </Text>
+          )}
+          <Text span size="xs" c="dimmed" ml={8}>
+            Markdown: # titlu, ## secțiune, **bold**, - listă, [link](url), tabele
+          </Text>
+        </Text>
+        <SegmentedControl
+          size="xs"
+          value={mode}
+          onChange={(v) => setMode(v as 'edit' | 'preview')}
+          data={[
+            { value: 'edit', label: 'Editare' },
+            { value: 'preview', label: 'Previzualizare' },
+          ]}
+        />
+      </Group>
+      {mode === 'edit' ? (
+        <Textarea
+          aria-label={label}
+          className="sv-markdown-editor"
+          autosize
+          minRows={18}
+          maxRows={34}
+          {...inputProps}
+          value={value}
+        />
+      ) : (
+        <ScrollArea.Autosize mah={620} type="auto" offsetScrollbars>
+          <Paper withBorder p="md" radius="md" mih={200}>
+            <MarkdownPreview source={value} />
+          </Paper>
+        </ScrollArea.Autosize>
+      )}
+      <Text size="xs" c="dimmed" ta="right" className="tabular">
+        {formatNumber(value.length)} caractere
+      </Text>
+    </Stack>
+  )
+}
 
 /** Coloane cu index unic în backend (409 la duplicat). */
 const UNIQUE_FIELDS = ['email', 'slug', 'ref']
@@ -247,6 +312,7 @@ export function RecordForm({ table, schema, mode, initial, defaults, onSubmit, o
           />
         )
       case 'text':
+        if (isMarkdownField(table, f.name)) return <MarkdownField key={f.name} label={label} required={required} inputProps={props} />
         return <Textarea key={f.name} label={label} autosize minRows={3} maxRows={10} withAsterisk={required} {...props} value={(props.value as string) ?? ''} />
       default:
         return <TextInput key={f.name} label={label} withAsterisk={required} {...props} value={(props.value as string) ?? ''} />

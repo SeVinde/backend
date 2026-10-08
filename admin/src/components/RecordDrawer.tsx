@@ -20,9 +20,12 @@ interface RecordDrawerProps {
   /** Conținut suplimentar sub detalii (ex. mesajele conversației). */
   extra?: (row: Row) => ReactNode
   actions?: (row: Row) => ReactNode
+  /** Coloane omise din tabelul de detalii (ex. conținutul afișat separat ca previzualizare). */
+  hiddenFields?: string[]
+  size?: string
 }
 
-export function RecordDrawer({ table, schema, id, onClose, onEdit, onDelete, onRestore, extra, actions }: RecordDrawerProps) {
+export function RecordDrawer({ table, schema, id, onClose, onEdit, onDelete, onRestore, extra, actions, hiddenFields, size = 'lg' }: RecordDrawerProps) {
   const q = useQuery({
     queryKey: ['admin', table, 'row', id],
     queryFn: () => getRow(table, id!),
@@ -30,7 +33,7 @@ export function RecordDrawer({ table, schema, id, onClose, onEdit, onDelete, onR
   })
   const row = q.data
   // Coloane din schemă + eventuale câmpuri primite în plus de la server (scalare).
-  const columns = readableColumns(schema)
+  const columns = readableColumns(schema).filter((c) => !hiddenFields?.includes(c.name))
   const known = new Set(schema.columns.map((c) => c.name))
   // Câmpurile derivate (`user_name`, `listing_title`…) sunt deja afișate lângă relație.
   const displayKeys = new Set(schema.columns.map((c) => c.relation?.display_key).filter(Boolean))
@@ -45,7 +48,7 @@ export function RecordDrawer({ table, schema, id, onClose, onEdit, onDelete, onR
       opened={id !== null}
       onClose={onClose}
       position="right"
-      size="lg"
+      size={size}
       title={
         <Text fw={700} fz="lg">
           Detalii {TABLE_SINGULAR[table]} <Text span className="mono" c="dimmed">#{id}</Text>

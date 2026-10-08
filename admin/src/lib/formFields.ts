@@ -4,6 +4,15 @@ import { fieldKind, type FieldKind } from './schema'
 
 const SYSTEM_FIELDS = new Set(['id', 'created_at', 'updated_at', 'deleted_at'])
 
+/** Câmpuri text editate ca Markdown (Textarea mare + previzualizare). */
+export const MARKDOWN_FIELDS: Partial<Record<AdminTable, readonly string[]>> = {
+  pages: ['body'],
+}
+
+export function isMarkdownField(table: AdminTable, name: string): boolean {
+  return Boolean(MARKDOWN_FIELDS[table]?.includes(name))
+}
+
 export type FormValue = string | number | boolean | Date | null
 
 export interface FormField {
@@ -34,7 +43,7 @@ export function buildFields(table: AdminTable, schema: TableSchema, mode: 'creat
 export function defaultValue(field: FormField, table: AdminTable): FormValue {
   const { name, kind, column } = field
   if (name === 'currency') return 'RON'
-  if (name === 'is_active' || name === 'alerts_enabled') return true
+  if (name === 'is_active' || name === 'alerts_enabled' || name === 'is_published') return true
   if (kind === 'bool') return column.nullable ? null : false
   if (kind === 'enum') {
     if (column.nullable) return null

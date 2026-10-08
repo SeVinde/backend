@@ -23,6 +23,7 @@ import (
 	"sevinde/internal/handlers/favorites"
 	"sevinde/internal/handlers/listings"
 	"sevinde/internal/handlers/notifications"
+	"sevinde/internal/handlers/pages"
 	"sevinde/internal/handlers/searches"
 	"sevinde/internal/handlers/users"
 	"sevinde/internal/httpx"
@@ -80,6 +81,7 @@ func New(deps Deps) *gin.Engine {
 	favorites.Register(api, deps)
 	searches.Register(api, deps)
 	users.Register(api, deps)
+	pages.Register(api, deps)
 
 	// Module înregistrate de alți agenți: listings, favorites, searches, users,
 	// chat, notifications, admin – fiecare expune

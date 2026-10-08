@@ -349,6 +349,11 @@ func init() {
 	notif.types["data"] = TypeJSON
 	register(notif)
 
+	pages := newTable[models.Page]("pages", "Pagini", "slug", "title")
+	pages.LabelField = "title"
+	pages.types["body"] = TypeText
+	register(pages)
+
 	register(newTable[models.RefreshToken]("refresh_tokens", "Refresh tokens", "user_agent"))
 	register(newTable[models.PasswordReset]("password_resets", "Resetări parolă"))
 }
@@ -373,7 +378,7 @@ var columnLabels = map[string]string{
 	"text": "Text", "offer_id": "Ofertă", "read_at": "Citit la", "from_user_id": "De la", "to_user_id": "Către",
 	"amount": "Sumă", "message_id": "Mesaj", "reviewer_id": "Autor recenzie", "rating": "Rating", "comment": "Comentariu",
 	"reporter_id": "Raportat de", "reason": "Motiv", "details": "Detalii", "resolved_by": "Rezolvat de",
-	"body": "Conținut", "data": "Date (JSON)",
+	"body": "Conținut", "data": "Date (JSON)", "is_published": "Publicată",
 }
 
 func columnLabel(name string) string {

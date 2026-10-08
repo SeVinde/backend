@@ -27,6 +27,8 @@ import { routeFor } from '../lib/routes'
 import { enumLabel } from '../lib/schema'
 import { EnumBadge } from './CellValue'
 import { approveLabel, embeddedCover } from '../lib/listing'
+import type { PhotoItem } from '../lib/photos'
+import { ListingPhotos } from './ListingPhotos'
 import { ErrorState } from './States'
 import type { RowActionContext } from './TableManager'
 
@@ -53,7 +55,7 @@ export function ListingPreviewDrawer({ id, onClose, ctx }: Props) {
   const categoryId = row?.category_id as number | undefined
   // `GET /admin/listings/:id` preîncarcă `images` și `specs` (ordonate după sort_order).
   const bySort = (a: { sort_order?: number }, b: { sort_order?: number }) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
-  const rowImages = [...((row?.images as { url: string; sort_order?: number }[] | undefined) ?? [])].sort(bySort)
+  const rowImages = [...((row?.images as PhotoItem[] | undefined) ?? [])].sort(bySort)
   const imageUrls: string[] = rowImages.length ? rowImages.map((i) => i.url) : row && embeddedCover(row) ? [embeddedCover(row)!] : []
   const specRows = [...((row?.specs as { key: string; value: string; sort_order?: number }[] | undefined) ?? [])].sort(bySort)
   const deleted = Boolean(row?.deleted_at)
@@ -161,6 +163,9 @@ export function ListingPreviewDrawer({ id, onClose, ctx }: Props) {
               </Text>
             )}
           </Stack>
+
+          {/* Fotografii: upload / ștergere / ordine */}
+          <ListingPhotos listingId={row.id} photos={rowImages} run={ctx.run} />
 
           {/* Antet */}
           <Stack gap={6}>

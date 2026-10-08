@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildCategoryTree, reorderSiblings } from './categories'
+import { buildCategoryTree, categoryTreeOptions, reorderSiblings } from './categories'
 
 const rows = [
   { id: 1, name: 'Electronice', parent_id: null, sort_order: 30 },
@@ -26,5 +26,22 @@ describe('buildCategoryTree', () => {
       [2, 20],
     ])
     expect(reorderSiblings(siblings, 2, -1)).toEqual([])
+  })
+})
+
+describe('categoryTreeOptions', () => {
+  it('ordinea arborelui, cu calea părinte › copil și adâncimea', () => {
+    const opts = categoryTreeOptions([...rows, { id: 6, name: 'Huse', parent_id: 3, sort_order: 1 }])
+    expect(opts.map((o) => o.label)).toEqual([
+      'Auto',
+      'Electronice',
+      'Electronice › Laptopuri',
+      'Electronice › Telefoane',
+      'Electronice › Telefoane › Huse',
+      'Orfan',
+    ])
+    expect(opts.map((o) => o.depth)).toEqual([0, 0, 1, 1, 2, 0])
+    expect(opts[1]).toMatchObject({ value: '1', name: 'Electronice', childCount: 2 })
+    expect(categoryTreeOptions(undefined)).toEqual([])
   })
 })

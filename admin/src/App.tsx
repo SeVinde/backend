@@ -13,6 +13,7 @@ const GenericTablePage = lazy(() => import('./pages/GenericTablePage').then((m) 
 const ListingsPage = lazy(() => import('./pages/ListingsPage').then((m) => ({ default: m.ListingsPage })))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })))
 const OffersPage = lazy(() => import('./pages/OffersPage').then((m) => ({ default: m.OffersPage })))
+const PagesPage = lazy(() => import('./pages/PagesPage').then((m) => ({ default: m.PagesPage })))
 const ReportsPage = lazy(() => import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage })))
 const UsersPage = lazy(() => import('./pages/UsersPage').then((m) => ({ default: m.UsersPage })))
 
@@ -47,6 +48,7 @@ export default function App() {
         <Route path={tablePath('reports')} element={<ReportsPage />} />
         <Route path={tablePath('conversations')} element={<ConversationsPage />} />
         <Route path={tablePath('offers')} element={<OffersPage />} />
+        <Route path={tablePath('pages')} element={<PagesPage />} />
         {GENERIC.map((t) => (
           <Route key={t} path={tablePath(t)} element={<GenericTablePage table={t} />} />
         ))}

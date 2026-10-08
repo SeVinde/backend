@@ -17,6 +17,7 @@ import (
 
 	"sevinde/internal/auth"
 	authh "sevinde/internal/handlers/auth"
+	"sevinde/internal/handlers/categories"
 	"sevinde/internal/httpx"
 	"sevinde/internal/models"
 )
@@ -88,6 +89,14 @@ func (h *handler) list(c *gin.Context, t *Table) {
 		}
 		if isNull {
 			q = q.Where(clause.Eq{Column: clause.Column{Name: col.Name}, Value: nil})
+		} else if t.Name == "listings" && col.Name == "category_id" {
+			// A category filter includes every subcategory.
+			ids, err := categories.DescendantIDs(h.db(c), uintValue(val))
+			if err != nil {
+				httpx.Internal(c, err)
+				return
+			}
+			q = q.Where("category_id IN ?", ids)
 		} else {
 			q = q.Where(clause.Eq{Column: clause.Column{Name: col.Name}, Value: val})
 		}
@@ -277,6 +286,14 @@ func (h *handler) prepare(c *gin.Context, t *Table, body, vals map[string]any, c
 		}
 		if p, ok := vals["parent_id"].(int64); ok && !create && uint(p) == id {
 			errs["parent_id"] = "O categorie nu poate fi propriul părinte"
+		}
+	case "pages":
+		if v, ok := vals["slug"].(string); ok {
+			slug := strings.ToLower(strings.TrimSpace(v))
+			vals["slug"] = slug
+			if !validSlug(slug) {
+				errs["slug"] = "Slug invalid (doar litere mici, cifre și cratimă)"
+			}
 		}
 	case "offers":
 		if _, ok := vals["expires_at"]; create && !ok {
@@ -474,4 +491,25 @@ func (h *handler) restore(c *gin.Context, t *Table) {
 	if fresh := h.load(c, t, id, true); fresh != nil {
 		h.respondRow(c, t, fresh, http.StatusOK)
 	}
+}
+
+// uintValue converts an int filter value to uint (0 for negatives / other types).
+func uintValue(v any) uint {
+	if n, ok := v.(int64); ok && n > 0 {
+		return uint(n)
+	}
+	return 0
+}
+
+// validSlug reports whether s is a non-empty [a-z0-9-] slug.
+func validSlug(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+			return false
+		}
+	}
+	return true
 }

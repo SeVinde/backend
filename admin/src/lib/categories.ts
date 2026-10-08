@@ -48,3 +48,29 @@ export function reorderSiblings(siblings: CategoryRow[], id: number, direction: 
   })
   return changes
 }
+
+export interface CategoryTreeOption {
+  value: string
+  /** Calea completă („Electronice › Telefoane”) – afișată după selecție și folosită la căutare. */
+  label: string
+  name: string
+  depth: number
+  childCount: number
+}
+
+/** Opțiunile unui select în ordinea arborelui (părinte urmat de copii), cu calea completă ca etichetă. */
+export function categoryTreeOptions(rows: CategoryRow[] | undefined): CategoryTreeOption[] {
+  if (!rows) return []
+  const out: CategoryTreeOption[] = []
+  const walk = (nodes: CategoryNode[], path: string[], seen: Set<number>) => {
+    for (const n of nodes) {
+      if (seen.has(n.id)) continue
+      seen.add(n.id)
+      const full = [...path, n.name]
+      out.push({ value: String(n.id), label: full.join(' › '), name: n.name, depth: path.length, childCount: n.children.length })
+      walk(n.children, full, seen)
+    }
+  }
+  walk(buildCategoryTree(rows), [], new Set())
+  return out
+}
