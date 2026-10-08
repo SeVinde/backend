@@ -1,32 +1,26 @@
-# React + TypeScript + Vite
+# SeVinde – panou de administrare
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React 18 + TypeScript + Vite + Mantine 7. Contractul API este în `../docs/SPEC.md` (§3.2, §6).
 
-Currently, two official plugins are available:
+## Comenzi
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev        # http://localhost:5173/admin/ – proxy /api și /uploads → http://localhost:8080
+npm run build      # tsc + build în dist/ (servit de backend la /admin când ADMIN_DIR=admin/dist)
+npm run lint       # ESLint (0 avertismente permise)
+npm test           # Vitest + Testing Library
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Ținta proxy-ului din dev se poate schimba: `API_PROXY_TARGET=http://localhost:9000 npm run dev`.
+
+## Cont admin demo
+
+`admin@sevinde.ro` / `Admin123!` (creat de `backend/cmd/seed`). Conturile fără `role: "admin"` sunt refuzate la login.
+
+## Structură
+
+- `src/api/` – `client.ts` (axios, Bearer, refresh automat la 401, mapare erori), `admin.ts` (funcții tipizate pentru rutele admin), `types.ts`
+- `src/components/TableManager.tsx` – manager generic de tabelă construit din `GET /admin/schema` (paginare/sortare/căutare server-side, filtre, CRUD, soft/hard delete); starea e în URL (`?q=&status=&page=&view=ID`)
+- `src/pages/` – Dashboard, Utilizatori, Anunțuri, Categorii (arbore), Rapoarte, Conversații, Oferte + pagini generice
+- `src/lib/schema.ts` – etichete în română, culori de status, relații (`user_id` → utilizatori) și o schemă de rezervă derivată din SPEC §2, folosită dacă `/admin/schema` nu răspunde
