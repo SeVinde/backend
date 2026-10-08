@@ -29,6 +29,7 @@ export const ADMIN_TABLES = [
   'transactions',
   'notifications',
   'refresh_tokens',
+  'password_resets',
 ] as const
 
 export type AdminTable = (typeof ADMIN_TABLES)[number]
@@ -43,7 +44,7 @@ export function cleanParams(params: ListParams = {}): Record<string, string | nu
   for (const [k, v] of Object.entries(params)) {
     if (v === undefined || v === null || v === '') continue
     if (typeof v === 'boolean') {
-      if (k === 'include_deleted') {
+      if (k === 'include_deleted' || k === 'only_deleted') {
         if (v) out[k] = 1
       } else out[k] = v ? 'true' : 'false'
     } else out[k] = v
@@ -70,6 +71,15 @@ export async function logout(): Promise<void> {
   } finally {
     tokenStore.clear()
   }
+}
+
+/** Revocă o sesiune care nu a fost salvată (ex. login reușit al unui cont non-admin). */
+export async function revokeSession(accessToken: string, refreshToken: string): Promise<void> {
+  await api.post(
+    '/auth/logout',
+    { refresh_token: refreshToken },
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  )
 }
 
 // ---------- Statistici ----------
@@ -127,8 +137,16 @@ export async function updateRow<T extends Row = Row>(table: AdminTable, id: ID, 
   return data
 }
 
-export async function deleteRow(table: AdminTable, id: ID, hard = false): Promise<void> {
-  await api.delete(`/admin/${table}/${id}`, { params: hard ? { hard: 1 } : undefined })
+/** Răspunsul `DELETE /admin/<t>/:id`. */
+export interface DeleteResult {
+  deleted: boolean
+  hard: boolean
+  id: ID
+}
+
+export async function deleteRow(table: AdminTable, id: ID, hard = false): Promise<DeleteResult> {
+  const { data } = await api.delete<DeleteResult>(`/admin/${table}/${id}`, { params: hard ? { hard: 1 } : undefined })
+  return data
 }
 
 // ---------- Acțiuni ----------
@@ -137,6 +155,10 @@ async function action<T = unknown>(path: string): Promise<T> {
   const { data } = await api.post<T>(`/admin/${path}`)
   return data
 }
+
+/** Acțiune generică din schemă: `POST /admin/<table>/:id/<name>` → rândul actualizat. */
+export const runRowAction = (table: AdminTable, id: ID, name: string) => action<Row>(`${table}/${id}/${name}`)
+export const restoreRow = (table: AdminTable, id: ID) => runRowAction(table, id, 'restore')
 
 export const banUser = (id: ID) => action<Row>(`users/${id}/ban`)
 export const unbanUser = (id: ID) => action<Row>(`users/${id}/unban`)

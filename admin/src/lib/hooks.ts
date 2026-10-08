@@ -5,13 +5,19 @@ import { resolveTableSchema } from './schema'
 
 export const schemaQueryKey = ['admin', 'schema'] as const
 
-/** Schema unei tabele din `GET /admin/schema` (cu fallback pe SPEC dacă endpoint-ul nu răspunde). */
-export function useTableSchema(table: AdminTable): { schema: TableSchema; isLoading: boolean; fromServer: boolean } {
+/** Schema unei tabele din `GET /admin/schema` (serverul este sursa de adevăr). */
+export function useTableSchema(table: AdminTable): {
+  schema: TableSchema
+  isLoading: boolean
+  error: unknown
+  refetch: () => void
+} {
   const q = useQuery({ queryKey: schemaQueryKey, queryFn: getSchema, staleTime: Infinity, retry: 1 })
   return {
     schema: resolveTableSchema(table, q.data),
     isLoading: q.isLoading,
-    fromServer: Boolean(q.data?.tables?.[table]?.columns?.length),
+    error: q.isError ? q.error : null,
+    refetch: () => void q.refetch(),
   }
 }
 

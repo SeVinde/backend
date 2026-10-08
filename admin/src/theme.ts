@@ -80,7 +80,8 @@ export const theme = createTheme({
     TextInput: { defaultProps: { radius: 'md' } },
     PasswordInput: { defaultProps: { radius: 'md' } },
     Select: { defaultProps: { radius: 'md' } },
-    Modal: { defaultProps: { radius: 'xl', centered: true } },
+    // Peste Drawer (200) – editarea/confirmările se deschid din drawer-ele de detalii; sub Popover (300).
+    Modal: { defaultProps: { radius: 'xl', centered: true, zIndex: 250 } },
     Badge: { defaultProps: { radius: 'xl', variant: 'light' }, styles: { root: { textTransform: 'none', fontWeight: 600 } } },
     Tooltip: { defaultProps: { withArrow: true } },
   },

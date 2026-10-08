@@ -20,8 +20,10 @@ make run                 # http://localhost:8080  (GET /healthz)
 | `make build` | binare statice în `bin/server`, `bin/seed` |
 | `make lint`  | `gofmt -l`, `go vet` (+ `golangci-lint` dacă e instalat) |
 
-Docker: `docker build -t sevinde-api . && docker run -p 8080:8080 -v sevinde-data:/app/data sevinde-api`
-(seed: `docker run --rm -v sevinde-data:/app/data sevinde-api /app/seed`).
+Docker (contextul de build este **rădăcina repo-ului**; imaginea conține și build-ul admin în `/app/admin`, `ADMIN_DIR=/app/admin`):
+`docker build -f backend/Dockerfile -t sevinde-api . && docker run -p 8080:8080 -e SEED_ON_START=true -v sevinde-data:/app/data sevinde-api`
+(seed manual: `docker run --rm -v sevinde-data:/app/data sevinde-api /app/seed`). Cu `docker compose up --build` din rădăcină
+pornesc PostgreSQL + API (seed la pornire, admin la http://localhost:8080/admin/).
 
 Conturi seed: `admin@sevinde.ro` / `Admin123!` (rol admin) și `ioana|radu|andrei|ana|mihai|elena@sevinde.ro` /
 `Parola123!` (Cluj-Napoca, cu coordonate reale pe cartiere).
@@ -42,14 +44,17 @@ Conturi seed: `admin@sevinde.ro` / `Admin123!` (rol admin) și `ioana|radu|andre
 | `RECAPTCHA_SITE_KEY` / `RECAPTCHA_SECRET_KEY` | cheile de test Google (doar în non-production) | |
 | `CAPTCHA_ENABLED` | `true` | `false` ⇒ verificarea e sărită (și `/captcha/config` întoarce `enabled:false`) |
 | `CORS_ORIGINS` | `*` | listă separată prin virgulă |
-| `ADMIN_DIR` | `""` | dacă e setat (ex. `../admin/dist`), SPA-ul admin e servit la `/admin` cu fallback la `index.html` |
+| `ADMIN_DIR` | `""` | dacă e setat (ex. `../admin/dist`), SPA-ul admin e servit la `/admin` cu fallback la `index.html` (rute client); `/admin/assets/*` inexistente → 404, cele existente cu cache `immutable` |
 | `AUTH_RATE_LIMIT` | `10` | cereri `POST /auth/*` pe minut pe IP |
+| `SEED_ON_START` | `false` | `true` ⇒ serverul rulează seed-ul idempotent (`internal/seed`) după migrare, la fiecare pornire |
 
 ## Structură
 
 ```
 cmd/server        pornește API-ul (graceful shutdown)
-cmd/seed          seed idempotent (listings.go: 33 anunțuri demo cu imagini PNG generate, favorite, căutări salvate, recenzii, rapoarte)
+cmd/seed          rulează seed-ul (internal/seed) o dată
+internal/seed     seed idempotent: admin + useri demo, categorii, 33 anunțuri cu imagini PNG generate, favorite, căutări salvate,
+                  recenzii, tranzacții, rapoarte; folosit și de server când SEED_ON_START=true
 internal/app      Deps (DB, Cfg, Storage, Captcha) – NU importă handler-e
 internal/config   încărcare env (+ .env opțional)
 internal/db       Open(cfg), OpenSQLite(dsn, gcfg), AutoMigrate(db)

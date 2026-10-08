@@ -129,10 +129,21 @@ func mountAdmin(r *gin.Engine, dir string) {
 		if rel != "" {
 			full := filepath.Join(dir, filepath.FromSlash(rel))
 			if st, err := os.Stat(full); err == nil && !st.IsDir() {
+				if strings.HasPrefix(rel, "assets/") {
+					// Vite emits content-hashed file names under assets/.
+					c.Header("Cache-Control", "public, max-age=31536000, immutable")
+				}
 				c.File(full)
 				return
 			}
+			if strings.HasPrefix(rel, "assets/") {
+				// A missing bundle must not fall back to index.html (it would be parsed as JS/CSS).
+				httpx.NotFound(c, "Fișier inexistent")
+				return
+			}
 		}
+		// SPA fallback: client-side routes (/admin/listings, /admin/users?view=3, …).
+		c.Header("Cache-Control", "no-cache")
 		c.File(index)
 	}
 	r.GET("/admin", func(c *gin.Context) { c.Redirect(http.StatusMovedPermanently, "/admin/") })

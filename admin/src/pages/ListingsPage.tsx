@@ -8,6 +8,7 @@ import { ListingCover } from '../components/ListingCover'
 import { ListingPreviewDrawer } from '../components/ListingPreviewDrawer'
 import { TableManager, type RowActionContext } from '../components/TableManager'
 import { formatPrice } from '../lib/format'
+import { approveLabel } from '../lib/listing'
 import { categoryOptions, useAllCategories } from '../lib/hooks'
 
 function s(v: unknown) {
@@ -49,17 +50,18 @@ function ListingMenuActions({ row, ctx }: { row: Row; ctx: RowActionContext }) {
       <Menu.Item leftSection={<IconEye size={16} />} onClick={() => ctx.openView(row)}>
         Previzualizare
       </Menu.Item>
-      {row.status === 'pending' && (
-        <Menu.Item leftSection={<IconCheck size={16} />} color="green" onClick={() => void ctx.run(() => approveListing(row.id), 'Anunț aprobat.')}>
-          Aprobă
+      {approveLabel(row) && (
+        <Menu.Item leftSection={<IconCheck size={16} />} color="green" onClick={() => void ctx.run(() => approveListing(row.id), 'Anunț activat.')}>
+          {approveLabel(row)}
         </Menu.Item>
       )}
-      {row.status !== 'removed' && (
+      {!row.deleted_at && row.status !== 'removed' && (
         <Menu.Item leftSection={<IconX size={16} />} color="orange" onClick={() => void ctx.run(() => removeListing(row.id), 'Anunț eliminat.')}>
           Elimină
         </Menu.Item>
       )}
       <Menu.Item
+        disabled={Boolean(row.deleted_at)}
         leftSection={<IconRocket size={16} />}
         onClick={() => void ctx.run(() => promoteListing(row.id), row.is_promoted ? 'Promovare oprită.' : 'Anunț promovat.')}
       >
@@ -107,7 +109,7 @@ export function ListingsPage() {
         status: (row) => <EnumBadge column="status" value={s(row.status)} />,
       }}
       inlineActions={(row, ctx) =>
-        row.status === 'pending' ? (
+        row.status === 'pending' && !row.deleted_at ? (
           <Tooltip label="Aprobă">
             <ActionIcon variant="light" color="green" aria-label="Aprobă" onClick={() => void ctx.run(() => approveListing(row.id), 'Anunț aprobat.')}>
               <IconCheck size={18} />

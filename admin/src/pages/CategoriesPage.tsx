@@ -191,7 +191,7 @@ function CategoryTree() {
   const onDelete = (row: CategoryRow) =>
     modals.openConfirmModal({
       title: `Ștergi categoria „${row.name}”?`,
-      children: <Text size="sm">Subcategoriile și anunțurile asociate pot rămâne fără categorie. Acțiunea nu poate fi anulată.</Text>,
+      children: <Text size="sm">Ștergerea este definitivă. Serverul o refuză dacă alte înregistrări (subcategorii, anunțuri) folosesc categoria – în acest caz dezactiveaz-o.</Text>,
       labels: { confirm: 'Șterge', cancel: 'Anulează' },
       confirmProps: { color: 'red' },
       onConfirm: async () => {

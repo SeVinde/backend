@@ -9,9 +9,9 @@ import {
   Menu,
   Modal,
   Pagination,
+  SegmentedControl,
   Select,
   Stack,
-  Switch,
   Table,
   Text,
   TextInput,
@@ -20,6 +20,7 @@ import {
 import { useDebouncedCallback } from '@mantine/hooks'
 import { modals } from '@mantine/modals'
 import {
+  IconArrowBackUp,
   IconArrowDown,
   IconArrowUp,
   IconColumns3,
@@ -36,12 +37,23 @@ import {
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useMemo, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { createRow, deleteRow, listRows, updateRow, type AdminTable } from '../api/admin'
+import { createRow, deleteRow, listRows, restoreRow, updateRow, type AdminTable } from '../api/admin'
 import type { ListParams, Row, SchemaColumn } from '../api/types'
 import { defaultColumns } from '../lib/columns'
 import { formatNumber } from '../lib/format'
 import { useTableSchema } from '../lib/hooks'
-import { columnLabel, enumLabel, fieldKind, hasSoftDelete, RELATIONS, TABLE_LABELS, TABLE_SINGULAR } from '../lib/schema'
+import {
+  columnLabel,
+  enumLabel,
+  fieldKind,
+  hasAction,
+  hasSoftDelete,
+  readableColumns,
+  relationTable,
+  schemaColumnLabel,
+  TABLE_LABELS,
+  TABLE_SINGULAR,
+} from '../lib/schema'
 import { useAdminAction } from '../lib/useAdminAction'
 import { CellValue } from './CellValue'
 import { PageHeader } from './PageHeader'
@@ -54,6 +66,8 @@ export interface RowActionContext {
   openEdit: (row: Row) => void
   openView: (row: Row) => void
   confirmDelete: (row: Row, hard?: boolean) => void
+  /** Anulează soft delete (`POST /admin/<t>/:id/restore`). */
+  restore: (row: Row) => void
   run: ReturnType<typeof useAdminAction>
 }
 
@@ -85,7 +99,7 @@ export interface TableManagerProps {
   hideHeader?: boolean
 }
 
-const RESERVED = new Set(['page', 'per_page', 'q', 'sort', 'order', 'include_deleted', 'view'])
+const RESERVED = new Set(['page', 'per_page', 'q', 'sort', 'order', 'include_deleted', 'only_deleted', 'view'])
 function loadColumns(table: AdminTable): string[] | null {
   try {
     const raw = localStorage.getItem(`sv-admin-cols-${table}`)
@@ -105,9 +119,13 @@ function saveColumns(table: AdminTable, cols: string[] | null) {
 }
 
 function isSortable(col: SchemaColumn) {
+  if (col.write_only) return false
+  if (col.sortable !== undefined) return col.sortable
   const k = fieldKind(col)
   return k !== 'json' && k !== 'text'
 }
+
+type DeletedMode = 'active' | 'include' | 'only'
 
 export function TableManager(props: TableManagerProps) {
   const {
@@ -128,11 +146,13 @@ export function TableManager(props: TableManagerProps) {
     defaultSort = { sort: 'id', order: 'desc' as const },
     hideHeader,
   } = props
-  const { schema, isLoading: schemaLoading } = useTableSchema(table)
+  const { schema, isLoading: schemaLoading, error: schemaError, refetch: refetchSchema } = useTableSchema(table)
   const [params, setParams] = useSearchParams()
   const run = useAdminAction()
   const softDelete = hasSoftDelete(schema)
-  const columnNames = useMemo(() => new Set(schema.columns.map((c) => c.name)), [schema])
+  const canRestore = softDelete && hasAction(schema, 'restore')
+  const readable = useMemo(() => readableColumns(schema), [schema])
+  const columnNames = useMemo(() => new Set(readable.map((c) => c.name)), [readable])
 
   // ---- Stare din URL ----
   const page = Math.max(1, Number(params.get('page')) || 1)
@@ -140,7 +160,8 @@ export function TableManager(props: TableManagerProps) {
   const q = params.get('q') ?? ''
   const sort = params.get('sort') ?? defaultSort.sort
   const order = (params.get('order') as 'asc' | 'desc' | null) ?? defaultSort.order
-  const includeDeleted = params.get('include_deleted') === '1'
+  const deletedMode: DeletedMode =
+    params.get('only_deleted') === '1' ? 'only' : params.get('include_deleted') === '1' ? 'include' : 'active'
   const viewParam = params.get('view')
   const viewId = viewParam && /^\d+$/.test(viewParam) ? Number(viewParam) : null
 
@@ -182,12 +203,12 @@ export function TableManager(props: TableManagerProps) {
   const baseCols = props.columns ?? defaultColumns(schema)
   const visibleCols = (customCols ?? baseCols).filter((n) => columnNames.has(n) || renderers?.[n])
   const colDefs: SchemaColumn[] = visibleCols.map(
-    (n) => schema.columns.find((c) => c.name === n) ?? { name: n, type: 'string', editable: false },
+    (n) => readable.find((c) => c.name === n) ?? { name: n, type: 'string', editable: false },
   )
   const toggleColumn = (name: string) => {
     const current = customCols ?? baseCols
     const next = current.includes(name) ? current.filter((c) => c !== name) : [...current, name]
-    const ordered = schema.columns.map((c) => c.name).filter((c) => next.includes(c))
+    const ordered = readable.map((c) => c.name).filter((c) => next.includes(c))
     const extras = next.filter((c) => !columnNames.has(c))
     setCustomCols([...extras, ...ordered])
     saveColumns(table, [...extras, ...ordered])
@@ -204,14 +225,15 @@ export function TableManager(props: TableManagerProps) {
     q: q || undefined,
     sort,
     order,
-    include_deleted: softDelete && includeDeleted ? true : undefined,
+    include_deleted: softDelete && deletedMode === 'include' ? true : undefined,
+    only_deleted: softDelete && deletedMode === 'only' ? true : undefined,
     ...filters,
   }
   const query = useQuery({
     queryKey: ['admin', table, 'list', listParams],
     queryFn: () => listRows(table, listParams),
     placeholderData: keepPreviousData,
-    enabled: !schemaLoading,
+    enabled: !schemaLoading && !schemaError,
   })
   const rows = query.data?.items ?? []
   const total = query.data?.total ?? 0
@@ -246,17 +268,25 @@ export function TableManager(props: TableManagerProps) {
       labels: { confirm: permanent ? 'Șterge definitiv' : 'Șterge', cancel: 'Anulează' },
       confirmProps: { color: 'red' },
       onConfirm: async () => {
-        const ok = await run(() => deleteRow(table, row.id, hard), permanent ? 'Înregistrare ștearsă definitiv.' : 'Înregistrare ștearsă.')
-        if (ok && viewId === row.id) closeView()
+        let result: Awaited<ReturnType<typeof deleteRow>> | undefined
+        const ok = await run(
+          async () => {
+            result = await deleteRow(table, row.id, hard)
+          },
+          () => (result?.hard ?? permanent ? 'Înregistrare ștearsă definitiv.' : 'Înregistrare ștearsă (poate fi restaurată).'),
+        )
+        if (ok && viewId === row.id && (result?.hard ?? permanent)) closeView()
       },
     })
   }
+  const restore = (row: Row) => void run(() => restoreRow(table, row.id), 'Înregistrare restaurată.')
 
   const ctx: RowActionContext = {
     refresh: () => void query.refetch(),
     openEdit: (row) => setEditing(row),
     openView,
     confirmDelete: (row, hard = false) => confirmDelete(row, hard),
+    restore,
     run,
   }
 
@@ -270,15 +300,19 @@ export function TableManager(props: TableManagerProps) {
 
   const filterCols =
     props.filterColumns ??
-    schema.columns
+    readable
       .filter((c) => {
         const k = fieldKind(c)
-        return (k === 'enum' || k === 'bool') && c.name !== 'id'
+        return (k === 'enum' || k === 'bool') && c.name !== 'id' && c.filterable !== false
       })
       .map((c) => c.name)
       .slice(0, 4)
   const extraFilters = Object.entries(filters).filter(([k]) => !filterCols.includes(k))
-  const hasActiveFilters = Boolean(q) || Object.keys(filters).length > 0 || includeDeleted
+  const hasActiveFilters = Boolean(q) || Object.keys(filters).length > 0 || deletedMode !== 'active'
+  const labelOf = (name: string) => {
+    const col = schema.columns.find((c) => c.name === name)
+    return col ? schemaColumnLabel(col) : columnLabel(name)
+  }
 
   const sortIcon = (name: string) => {
     if (sort !== name) return <IconSelector size={13} opacity={0.5} />
@@ -352,8 +386,8 @@ export function TableManager(props: TableManagerProps) {
               return (
                 <Select
                   key={name}
-                  aria-label={columnLabel(name)}
-                  placeholder={columnLabel(name)}
+                  aria-label={schemaColumnLabel(col)}
+                  placeholder={schemaColumnLabel(col)}
                   data={data}
                   value={filters[name] ?? null}
                   onChange={(v) => updateParams({ [name]: v })}
@@ -365,10 +399,19 @@ export function TableManager(props: TableManagerProps) {
             })}
             <Group gap={6} ml="auto" wrap="nowrap">
               {softDelete && (
-                <Switch
-                  label="Include șterse"
-                  checked={includeDeleted}
-                  onChange={(e) => updateParams({ include_deleted: e.currentTarget.checked ? '1' : null })}
+                <SegmentedControl
+                  size="xs"
+                  radius="xl"
+                  aria-label="Înregistrări șterse"
+                  value={deletedMode}
+                  onChange={(v) =>
+                    updateParams({ include_deleted: v === 'include' ? '1' : null, only_deleted: v === 'only' ? '1' : null })
+                  }
+                  data={[
+                    { value: 'active', label: 'Active' },
+                    { value: 'include', label: 'Include șterse' },
+                    { value: 'only', label: 'Doar șterse' },
+                  ]}
                   mr="xs"
                 />
               )}
@@ -382,13 +425,13 @@ export function TableManager(props: TableManagerProps) {
                 </Menu.Target>
                 <Menu.Dropdown mah={420} style={{ overflowY: 'auto' }}>
                   <Menu.Label>Coloane vizibile</Menu.Label>
-                  {schema.columns.map((c) => (
+                  {readable.map((c) => (
                     <Menu.Item key={c.name} onClick={() => toggleColumn(c.name)}>
                       <Checkbox
                         size="xs"
                         readOnly
                         checked={visibleCols.includes(c.name)}
-                        label={columnLabel(c.name)}
+                        label={schemaColumnLabel(c)}
                         styles={{ input: { cursor: 'pointer' }, label: { cursor: 'pointer' } }}
                       />
                     </Menu.Item>
@@ -417,9 +460,9 @@ export function TableManager(props: TableManagerProps) {
                   variant="outline"
                   size="lg"
                   style={{ textTransform: 'none' }}
-                  rightSection={<CloseButton size="xs" aria-label={`Elimină filtrul ${columnLabel(k)}`} onClick={() => updateParams({ [k]: null })} />}
+                  rightSection={<CloseButton size="xs" aria-label={`Elimină filtrul ${labelOf(k)}`} onClick={() => updateParams({ [k]: null })} />}
                 >
-                  {columnLabel(k)}: {RELATIONS[k] ? `#${v}` : enumLabel(k, v)}
+                  {labelOf(k)}: {v === 'null' ? '(gol)' : relationTable(schema.columns.find((c) => c.name === k) ?? { name: k }) ? `#${v}` : enumLabel(k, v)}
                 </Badge>
               ))}
             </Group>
@@ -427,7 +470,11 @@ export function TableManager(props: TableManagerProps) {
         </Stack>
 
         {/* Tabel */}
-        {query.isError ? (
+        {schemaError ? (
+          <Stack p="md">
+            <ErrorState error={schemaError} onRetry={refetchSchema} />
+          </Stack>
+        ) : query.isError ? (
           <Stack p="md">
             <ErrorState error={query.error} onRetry={() => query.refetch()} />
           </Stack>
@@ -468,13 +515,13 @@ export function TableManager(props: TableManagerProps) {
                           type="button"
                           className="sv-sort-btn"
                           onClick={() => toggleSort(col.name)}
-                          aria-label={`Sortează după ${columnLabel(col.name)}`}
+                          aria-label={`Sortează după ${schemaColumnLabel(col)}`}
                         >
-                          {columnLabel(col.name)}
+                          {schemaColumnLabel(col)}
                           {sortIcon(col.name)}
                         </button>
                       ) : (
-                        columnLabel(col.name)
+                        schemaColumnLabel(col)
                       )}
                     </Table.Th>
                   ))}
@@ -510,6 +557,13 @@ export function TableManager(props: TableManagerProps) {
                             <IconEye size={18} />
                           </ActionIcon>
                         </Tooltip>
+                        {canRestore && Boolean(row.deleted_at) && (
+                          <Tooltip label="Restaurează">
+                            <ActionIcon variant="light" color="teal" aria-label="Restaurează" onClick={() => restore(row)}>
+                              <IconArrowBackUp size={18} />
+                            </ActionIcon>
+                          </Tooltip>
+                        )}
                         {canEdit && (
                           <Tooltip label="Editează">
                             <ActionIcon variant="subtle" color="gray" aria-label="Editează" onClick={() => setEditing(row)}>
@@ -525,6 +579,11 @@ export function TableManager(props: TableManagerProps) {
                           </Menu.Target>
                           <Menu.Dropdown>
                             {rowActions?.(row, ctx)}
+                            {canRestore && Boolean(row.deleted_at) && (
+                              <Menu.Item color="teal" leftSection={<IconArrowBackUp size={16} />} onClick={() => restore(row)}>
+                                Restaurează
+                              </Menu.Item>
+                            )}
                             {rowActions && canDelete && <Menu.Divider />}
                             {canDelete && softDelete && !row.deleted_at && (
                               <Menu.Item color="red" leftSection={<IconTrash size={16} />} onClick={() => confirmDelete(row, false)}>
@@ -578,6 +637,7 @@ export function TableManager(props: TableManagerProps) {
           onClose={closeView}
           onEdit={canEdit ? (row) => setEditing(row) : undefined}
           onDelete={canDelete ? (row) => confirmDelete(row, false) : undefined}
+          onRestore={canRestore ? restore : undefined}
           extra={viewExtra ? (row) => viewExtra(row, ctx) : undefined}
           actions={viewActions ? (row) => viewActions(row, ctx) : undefined}
         />

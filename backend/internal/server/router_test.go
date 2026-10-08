@@ -55,6 +55,15 @@ func TestAdminSPA(t *testing.T) {
 	if w := get("/admin/users/12"); w.Code != 200 || !strings.Contains(w.Body.String(), "admin") {
 		t.Fatalf("fallback: %d %s", w.Code, w.Body.String())
 	}
+	if w := get("/admin/assets/missing-abc123.js"); w.Code != 404 {
+		t.Fatalf("missing asset should be 404, got %d", w.Code)
+	}
+	if w := get("/admin/listings?view=3"); w.Code != 200 || w.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("spa route: %d %q", w.Code, w.Header().Get("Cache-Control"))
+	}
+	if w := get("/admin"); w.Code != 301 || w.Header().Get("Location") != "/admin/" {
+		t.Fatalf("/admin redirect: %d %q", w.Code, w.Header().Get("Location"))
+	}
 	if w := get("/admin/../../etc/passwd"); strings.Contains(w.Body.String(), "root:") {
 		t.Fatalf("traversal served a system file: %d", w.Code)
 	}

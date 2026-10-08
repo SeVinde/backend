@@ -20,7 +20,11 @@ import { ApiError } from '../api/client'
 import type { Row, TableSchema } from '../api/types'
 import { buildFields, defaultValue, toFormValue, toPayloadValue, type FormField, type FormValue } from '../lib/formFields'
 import { categoryOptions, useAllCategories } from '../lib/hooks'
-import { columnLabel, enumLabel, RELATIONS } from '../lib/schema'
+import { truncate } from '../lib/format'
+import { enumLabel, relationTable, schemaColumnLabel } from '../lib/schema'
+
+/** Coloane cu index unic în backend (409 la duplicat). */
+const UNIQUE_FIELDS = ['email', 'slug', 'ref']
 
 interface RecordFormProps {
   table: AdminTable
@@ -36,7 +40,7 @@ interface RecordFormProps {
 
 export function RecordForm({ table, schema, mode, initial, defaults, onSubmit, onCancel, submitLabel }: RecordFormProps) {
   const fields = useMemo(() => buildFields(table, schema, mode), [table, schema, mode])
-  const needsCategories = fields.some((f) => RELATIONS[f.name] === 'categories')
+  const needsCategories = fields.some((f) => relationTable(f.column) === 'categories')
   const categories = useAllCategories(needsCategories)
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
@@ -57,6 +61,12 @@ export function RecordForm({ table, schema, mode, initial, defaults, onSubmit, o
       const errors: Record<string, string> = {}
       for (const f of fields) {
         const v = values[f.name]
+        if (mode === 'create' && f.column.required && f.kind !== 'bool' && f.name !== 'password' && (v === null || v === undefined || (typeof v === 'string' && !v.trim())))
+          errors[f.name] = 'Câmp obligatoriu'
+        if ((f.kind === 'int' || f.kind === 'float') && typeof v === 'number') {
+          if (f.column.min !== undefined && v < f.column.min) errors[f.name] = `Valoarea minimă este ${f.column.min}`
+          if (f.column.max !== undefined && v > f.column.max) errors[f.name] = `Valoarea maximă este ${f.column.max}`
+        }
         if (f.name === 'password' && mode === 'create' && (!v || String(v).length < 8))
           errors[f.name] = 'Parola trebuie să aibă minim 8 caractere'
         else if (f.name === 'password' && mode === 'edit' && v && String(v).length < 8)
@@ -83,7 +93,10 @@ export function RecordForm({ table, schema, mode, initial, defaults, onSubmit, o
       if (f.name === 'password' && !value) continue
       // La editare trimitem doar câmpurile modificate (PATCH).
       if (mode === 'edit' && !form.isDirty(f.name)) continue
-      payload[f.name] = toPayloadValue(f, value)
+      const out = toPayloadValue(f, value)
+      // La creare, câmpurile opționale goale rămân la valoarea implicită a serverului.
+      if (mode === 'create' && !f.column.required && (out === null || out === '')) continue
+      payload[f.name] = out
     }
     if (mode === 'create' && defaults) {
       for (const [k, v] of Object.entries(defaults)) if (!(k in payload)) payload[k] = v
@@ -98,6 +111,11 @@ export function RecordForm({ table, schema, mode, initial, defaults, onSubmit, o
     } catch (err) {
       if (err instanceof ApiError) {
         if (Object.keys(err.fields).length) form.setErrors(err.fields)
+        else if (err.status === 409) {
+          // Conflict pe un index unic: marcăm câmpul unic trimis (email / slug / referință).
+          const unique = UNIQUE_FIELDS.find((name) => name in payload)
+          if (unique) form.setFieldError(unique, 'Valoarea există deja')
+        }
         setFormError(err.message)
       } else setFormError('Salvarea a eșuat.')
     } finally {
@@ -110,11 +128,17 @@ export function RecordForm({ table, schema, mode, initial, defaults, onSubmit, o
     [categories.data, table, initial?.id],
   )
 
+  /** „#3 · Radu Ionescu” pentru valoarea inițială a unei relații, altfel tabela țintă. */
+  const relationHint = (displayKey: string | undefined, relation: string) => {
+    const label = displayKey && initial ? initial[displayKey] : undefined
+    return typeof label === 'string' && label ? `Acum: ${truncate(label, 48)}` : `ID din tabela ${relation}`
+  }
+
   const renderField = (f: FormField) => {
-    const label = columnLabel(f.name)
+    const label = schemaColumnLabel(f.column)
     const props = form.getInputProps(f.name, f.kind === 'bool' ? { type: 'checkbox' } : undefined)
-    const required = Boolean(f.column.required)
-    const relation = RELATIONS[f.name]
+    const required = mode === 'create' && Boolean(f.column.required)
+    const relation = relationTable(f.column)
 
     if (f.name === 'password')
       return (
@@ -183,11 +207,13 @@ export function RecordForm({ table, schema, mode, initial, defaults, onSubmit, o
           <NumberInput
             key={f.name}
             label={label}
-            description={relation ? `ID din tabela ${relation}` : undefined}
+            description={relation ? relationHint(f.column.relation?.display_key, relation) : undefined}
             decimalScale={f.kind === 'float' ? (f.name === 'lat' || f.name === 'lng' ? 7 : 2) : 0}
             thousandSeparator=" "
             decimalSeparator=","
-            allowNegative={f.name === 'lat' || f.name === 'lng'}
+            allowNegative={f.name === 'lat' || f.name === 'lng' || (f.column.min !== undefined && f.column.min < 0)}
+            min={f.column.min}
+            max={f.column.max}
             withAsterisk={required}
             {...props}
             value={props.value ?? ''}

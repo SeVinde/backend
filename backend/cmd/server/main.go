@@ -17,6 +17,7 @@ import (
 	"sevinde/internal/captcha"
 	"sevinde/internal/config"
 	"sevinde/internal/db"
+	"sevinde/internal/seed"
 	"sevinde/internal/server"
 	"sevinde/internal/storage"
 )
@@ -35,6 +36,14 @@ func main() {
 	}
 	if err := db.AutoMigrate(gdb); err != nil {
 		log.Fatal(err)
+	}
+	if cfg.SeedOnStart {
+		// Idempotent (upsert by email / slug / ref) – safe on every start.
+		log.Println("SEED_ON_START=true – seeding demo data…")
+		if err := seed.Run(gdb, cfg); err != nil {
+			log.Fatal(err)
+		}
+		log.Println("seed: done")
 	}
 	st, err := storage.NewLocal(cfg.UploadDir)
 	if err != nil {

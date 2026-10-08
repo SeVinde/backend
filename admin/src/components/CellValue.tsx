@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import type { AdminTable } from '../api/admin'
 import type { Row, SchemaColumn } from '../api/types'
 import { formatDateTime, formatNumber, formatPrice, truncate } from '../lib/format'
-import { enumColor, enumLabel, fieldKind, IMAGE_COLS, MONEY_COLS, RELATIONS } from '../lib/schema'
+import { enumColor, enumLabel, fieldKind, IMAGE_COLS, MONEY_COLS, relationTable } from '../lib/schema'
 import { useAllCategories } from '../lib/hooks'
 import { routeFor } from '../lib/routes'
 
@@ -47,7 +47,12 @@ export function Thumb({ url, size = 40, radius = 'md' }: { url?: string | null; 
 }
 
 /** Caută un obiect încorporat pentru o coloană relațională (ex. `user_id` → `row.user`). */
-function embeddedLabel(row: Row, column: string): string | undefined {
+function embeddedLabel(row: Row, column: string, displayKey?: string): string | undefined {
+  if (displayKey) {
+    const v = row[displayKey]
+    if (typeof v === 'string' && v) return v
+    if (typeof v === 'number') return String(v)
+  }
   const candidates = [column.replace(/_id$/, ''), column.replace(/_by$/, ''), column.replace(/_user_id$/, '_user')]
   if (column === 'resolved_by') candidates.push('resolver')
   for (const key of candidates) {
@@ -96,12 +101,13 @@ export function CellValue({ column, row, full = false }: CellValueProps) {
 
   if (kind === 'id') return <Text span className="mono">#{String(value)}</Text>
 
-  const relation = RELATIONS[name]
+  const relation = relationTable(column)
+  const displayKey = column.relation?.display_key
   if (relation === 'categories' && (typeof value === 'number' || typeof value === 'string')) {
-    return <CategoryLink id={value} fallback={embeddedLabel(row, name)} />
+    return <CategoryLink id={value} fallback={embeddedLabel(row, name, displayKey)} />
   }
   if (relation && (typeof value === 'number' || typeof value === 'string')) {
-    return <RelationLink table={relation} id={value} label={embeddedLabel(row, name)} />
+    return <RelationLink table={relation} id={value} label={embeddedLabel(row, name, displayKey)} />
   }
 
   if (IMAGE_COLS.has(name) && typeof value === 'string') {

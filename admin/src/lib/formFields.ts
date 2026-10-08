@@ -18,9 +18,14 @@ export function buildFields(table: AdminTable, schema: TableSchema, mode: 'creat
   const fields: FormField[] = schema.columns
     .filter((c) => c.editable && !SYSTEM_FIELDS.has(c.name) && !c.name.endsWith('_hash'))
     .map((c) => ({ name: c.name, kind: fieldKind(c), column: c }))
-  if (table === 'users' && !fields.some((f) => f.name === 'password')) {
-    // Câmp virtual: backend-ul primește `password` și îl transformă în hash.
-    const col: SchemaColumn = { name: 'password', type: 'string', editable: true, required: mode === 'create' }
+  // `users.password` vine din schemă ca și coloană virtuală `write_only` (scriere în clar → bcrypt pe server).
+  // O afișăm imediat după email/nume, nu la finalul formularului.
+  const pw = fields.findIndex((f) => f.name === 'password')
+  if (pw >= 0) {
+    const [field] = fields.splice(pw, 1)
+    fields.splice(Math.min(2, fields.length), 0, { ...field, virtual: Boolean(field.column.write_only) })
+  } else if (table === 'users') {
+    const col: SchemaColumn = { name: 'password', type: 'string', editable: true, required: mode === 'create', write_only: true }
     fields.splice(Math.min(2, fields.length), 0, { name: 'password', kind: 'string', column: col, virtual: true })
   }
   return fields

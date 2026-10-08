@@ -35,6 +35,8 @@ type Config struct {
 	CaptchaEnabled     bool
 	CORSOrigins        []string
 	AdminDir           string
+	// SeedOnStart runs the idempotent demo seed (internal/seed) at server start.
+	SeedOnStart bool
 	// AuthRateLimit is the number of POST /auth/* requests allowed per minute per IP.
 	AuthRateLimit int
 }
@@ -63,6 +65,7 @@ func FromEnv() (*Config, error) {
 		CaptchaEnabled:     getBool("CAPTCHA_ENABLED", true),
 		CORSOrigins:        splitList(get("CORS_ORIGINS", "*")),
 		AdminDir:           os.Getenv("ADMIN_DIR"),
+		SeedOnStart:        getBool("SEED_ON_START", false),
 		AuthRateLimit:      getInt("AUTH_RATE_LIMIT", 10),
 	}
 	if cfg.DBDriver != "sqlite" && cfg.DBDriver != "postgres" {

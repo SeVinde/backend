@@ -47,6 +47,7 @@ const METRICS: { value: TimeseriesMetric; label: string; color: string }[] = [
   { value: 'messages', label: 'Mesaje', color: 'orange.6' },
   { value: 'offers', label: 'Oferte', color: 'grape.6' },
   { value: 'transactions', label: 'Tranzacții', color: 'teal.6' },
+  { value: 'views', label: 'Vizualizări', color: 'indigo.6' },
 ]
 
 interface KpiProps {
@@ -98,7 +99,7 @@ function KpiGrid({ s }: { s: OverviewStats }) {
       <Kpi
         label="Anunțuri"
         value={formatNumber(s.listings_total)}
-        sub={`${formatNumber(s.listings_active)} active · +${formatNumber(s.listings_new_7d)} noi (7 zile)`}
+        sub={`${formatNumber(s.listings_active)} active · ${formatNumber(s.listings_pending ?? 0)} în așteptare · +${formatNumber(s.listings_new_7d)} noi (7 zile)`}
         icon={IconSpeakerphone}
         color="blue"
         to={tablePath('listings')}
@@ -217,12 +218,8 @@ function ActivityChart() {
   )
 }
 
-function categoryName(c: TopCategory['category']): string {
-  return typeof c === 'string' ? c : c?.name ?? '—'
-}
-
 function TopCategoriesChart({ items }: { items: TopCategory[] }) {
-  const data = items.slice(0, 8).map((t) => ({ category: categoryName(t.category), count: t.count }))
+  const data = items.slice(0, 8).map((t) => ({ category: t.category || '—', count: t.count }))
   return (
     <Card h="100%">
       <Title order={4} mb="md">

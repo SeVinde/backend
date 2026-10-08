@@ -9,10 +9,10 @@ import { notifyError, notifySuccess } from './notify'
 export function useAdminAction() {
   const queryClient = useQueryClient()
   return useCallback(
-    async (fn: () => Promise<unknown>, successMessage: string, invalidate: readonly unknown[][] = [['admin']]) => {
+    async (fn: () => Promise<unknown>, successMessage: string | (() => string), invalidate: readonly unknown[][] = [['admin']]) => {
       try {
         await fn()
-        notifySuccess(successMessage)
+        notifySuccess(typeof successMessage === 'function' ? successMessage() : successMessage)
         await Promise.all(invalidate.map((key) => queryClient.invalidateQueries({ queryKey: key })))
         return true
       } catch (err) {

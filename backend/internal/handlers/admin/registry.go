@@ -366,7 +366,7 @@ var columnLabels = map[string]string{
 	"accepts_offers": "Acceptă oferte", "area": "Zonă", "views_count": "Vizualizări", "favorites_count": "Favorite",
 	"is_promoted": "Promovat", "published_at": "Publicat la", "buyer_id": "Cumpărător", "ref": "Referință",
 	"listing_id": "Anunț", "url": "URL", "width": "Lățime", "height": "Înălțime", "key": "Cheie", "value": "Valoare",
-	"query": "Căutare", "min_price": "Preț minim", "max_price": "Preț maxim", "radius_km": "Rază (km)",
+	"query": "Căutare", "price_at_save": "Preț la salvare", "min_price": "Preț minim", "max_price": "Preț maxim", "radius_km": "Rază (km)",
 	"alerts_enabled": "Alerte active", "last_seen_at": "Văzut ultima dată", "seller_id": "Vânzător",
 	"last_message_at": "Ultimul mesaj la", "last_message_preview": "Ultimul mesaj", "buyer_unread": "Necitite cumpărător",
 	"seller_unread": "Necitite vânzător", "conversation_id": "Conversație", "sender_id": "Expeditor", "type": "Tip",

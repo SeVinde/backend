@@ -1,10 +1,10 @@
 import { Button, Drawer, Group, ScrollArea, Skeleton, Stack, Table, Text } from '@mantine/core'
-import { IconEdit, IconTrash } from '@tabler/icons-react'
+import { IconArrowBackUp, IconEdit, IconTrash } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { getRow, type AdminTable } from '../api/admin'
 import type { Row, TableSchema } from '../api/types'
-import { columnLabel, TABLE_SINGULAR } from '../lib/schema'
+import { readableColumns, schemaColumnLabel, TABLE_SINGULAR } from '../lib/schema'
 import { CellValue } from './CellValue'
 import { ErrorState } from './States'
 
@@ -15,12 +15,14 @@ interface RecordDrawerProps {
   onClose: () => void
   onEdit?: (row: Row) => void
   onDelete?: (row: Row) => void
+  /** Restaurează un rând soft-șters (afișat în locul butonului „Șterge”). */
+  onRestore?: (row: Row) => void
   /** Conținut suplimentar sub detalii (ex. mesajele conversației). */
   extra?: (row: Row) => ReactNode
   actions?: (row: Row) => ReactNode
 }
 
-export function RecordDrawer({ table, schema, id, onClose, onEdit, onDelete, extra, actions }: RecordDrawerProps) {
+export function RecordDrawer({ table, schema, id, onClose, onEdit, onDelete, onRestore, extra, actions }: RecordDrawerProps) {
   const q = useQuery({
     queryKey: ['admin', table, 'row', id],
     queryFn: () => getRow(table, id!),
@@ -28,10 +30,13 @@ export function RecordDrawer({ table, schema, id, onClose, onEdit, onDelete, ext
   })
   const row = q.data
   // Coloane din schemă + eventuale câmpuri primite în plus de la server (scalare).
+  const columns = readableColumns(schema)
   const known = new Set(schema.columns.map((c) => c.name))
+  // Câmpurile derivate (`user_name`, `listing_title`…) sunt deja afișate lângă relație.
+  const displayKeys = new Set(schema.columns.map((c) => c.relation?.display_key).filter(Boolean))
   const extraCols = row
     ? Object.keys(row)
-        .filter((k) => !known.has(k) && (row[k] === null || typeof row[k] !== 'object'))
+        .filter((k) => !known.has(k) && !displayKeys.has(k) && (row[k] === null || typeof row[k] !== 'object'))
         .map((name) => ({ name, type: 'string', editable: false }))
     : []
 
@@ -65,7 +70,12 @@ export function RecordDrawer({ table, schema, id, onClose, onEdit, onDelete, ext
               </Button>
             )}
             {actions?.(row)}
-            {onDelete && (
+            {Boolean(row.deleted_at) && onRestore && (
+              <Button size="xs" color="teal" variant="light" leftSection={<IconArrowBackUp size={14} />} onClick={() => onRestore(row)}>
+                Restaurează
+              </Button>
+            )}
+            {onDelete && !row.deleted_at && (
               <Button size="xs" color="red" variant="light" leftSection={<IconTrash size={14} />} onClick={() => onDelete(row)}>
                 Șterge
               </Button>
@@ -73,11 +83,11 @@ export function RecordDrawer({ table, schema, id, onClose, onEdit, onDelete, ext
           </Group>
           <Table withRowBorders verticalSpacing={8} layout="fixed">
             <Table.Tbody>
-              {[...schema.columns, ...extraCols].map((col) => (
+              {[...columns, ...extraCols].map((col) => (
                 <Table.Tr key={col.name}>
                   <Table.Td w={170}>
                     <Text size="sm" c="dimmed">
-                      {columnLabel(col.name)}
+                      {schemaColumnLabel(col)}
                     </Text>
                   </Table.Td>
                   <Table.Td>

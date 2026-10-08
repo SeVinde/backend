@@ -17,7 +17,7 @@ const HIDDEN_BY_DEFAULT = new Set([
 const MAX_DEFAULT_COLS = 9
 
 export function defaultColumns(schema: TableSchema): string[] {
-  const cols = schema.columns.map((c) => c.name).filter((n) => !HIDDEN_BY_DEFAULT.has(n))
+  const cols = schema.columns.filter((c) => !c.write_only).map((c) => c.name).filter((n) => !HIDDEN_BY_DEFAULT.has(n))
   const hasCreated = cols.includes('created_at')
   const picked = cols.filter((n) => n !== 'created_at').slice(0, hasCreated ? MAX_DEFAULT_COLS - 1 : MAX_DEFAULT_COLS)
   return hasCreated ? [...picked, 'created_at'] : picked

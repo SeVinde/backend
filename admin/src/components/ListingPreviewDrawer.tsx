@@ -17,16 +17,16 @@ import {
   Title,
   UnstyledButton,
 } from '@mantine/core'
-import { IconCheck, IconEdit, IconEye, IconHeart, IconMapPin, IconPhoto, IconRocket, IconTrash, IconX } from '@tabler/icons-react'
+import { IconArrowBackUp, IconCheck, IconEdit, IconEye, IconHeart, IconMapPin, IconPhoto, IconRocket, IconTrash, IconTrashX, IconX } from '@tabler/icons-react'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { approveListing, getRow, listAllRows, promoteListing, removeListing } from '../api/admin'
+import { approveListing, getRow, promoteListing, removeListing } from '../api/admin'
 import { formatDateTime, formatNumber, formatPrice, initials } from '../lib/format'
 import { routeFor } from '../lib/routes'
 import { enumLabel } from '../lib/schema'
 import { EnumBadge } from './CellValue'
-import { embeddedCover } from '../lib/listing'
+import { approveLabel, embeddedCover } from '../lib/listing'
 import { ErrorState } from './States'
 import type { RowActionContext } from './TableManager'
 
@@ -44,14 +44,6 @@ export function ListingPreviewDrawer({ id, onClose, ctx }: Props) {
   const [active, setActive] = useState(0)
   const listing = useQuery({ queryKey: ['admin', 'listings', 'row', id], queryFn: () => getRow('listings', id) })
   const row = listing.data
-  const images = useQuery({
-    queryKey: ['admin', 'listing_images', 'for', id],
-    queryFn: () => listAllRows('listing_images', { listing_id: id, sort: 'sort_order', order: 'asc' }),
-  })
-  const specs = useQuery({
-    queryKey: ['admin', 'listing_specs', 'for', id],
-    queryFn: () => listAllRows('listing_specs', { listing_id: id, sort: 'sort_order', order: 'asc' }),
-  })
   const sellerId = row?.user_id as number | undefined
   const seller = useQuery({
     queryKey: ['admin', 'users', 'row', sellerId],
@@ -59,20 +51,12 @@ export function ListingPreviewDrawer({ id, onClose, ctx }: Props) {
     enabled: Boolean(sellerId),
   })
   const categoryId = row?.category_id as number | undefined
-  const category = useQuery({
-    queryKey: ['admin', 'categories', 'row', categoryId],
-    queryFn: () => getRow('categories', categoryId!),
-    enabled: Boolean(categoryId),
-  })
-
-  const imageUrls: string[] = images.data?.length
-    ? images.data.map((i) => s(i.url))
-    : row
-      ? ((row.images as { url: string }[] | undefined)?.map((i) => i.url) ?? (embeddedCover(row) ? [embeddedCover(row)!] : []))
-      : []
-  const specRows: { key: string; value: string }[] = specs.data?.length
-    ? specs.data.map((sp) => ({ key: s(sp.key), value: s(sp.value) }))
-    : ((row?.specs as { key: string; value: string }[] | undefined) ?? [])
+  // `GET /admin/listings/:id` preîncarcă `images` și `specs` (ordonate după sort_order).
+  const bySort = (a: { sort_order?: number }, b: { sort_order?: number }) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
+  const rowImages = [...((row?.images as { url: string; sort_order?: number }[] | undefined) ?? [])].sort(bySort)
+  const imageUrls: string[] = rowImages.length ? rowImages.map((i) => i.url) : row && embeddedCover(row) ? [embeddedCover(row)!] : []
+  const specRows = [...((row?.specs as { key: string; value: string; sort_order?: number }[] | undefined) ?? [])].sort(bySort)
+  const deleted = Boolean(row?.deleted_at)
 
   return (
     <Drawer
@@ -103,31 +87,44 @@ export function ListingPreviewDrawer({ id, onClose, ctx }: Props) {
         <Stack gap="lg">
           {/* Acțiuni */}
           <Group gap="xs">
-            {row.status === 'pending' && (
-              <Button size="xs" leftSection={<IconCheck size={14} />} onClick={() => void ctx.run(() => approveListing(row.id), 'Anunț aprobat.')}>
-                Aprobă
+            {approveLabel(row) && (
+              <Button size="xs" leftSection={<IconCheck size={14} />} onClick={() => void ctx.run(() => approveListing(row.id), 'Anunț activat.')}>
+                {approveLabel(row)}
               </Button>
             )}
-            {row.status !== 'removed' && (
+            {!deleted && row.status !== 'removed' && (
               <Button size="xs" variant="light" color="orange" leftSection={<IconX size={14} />} onClick={() => void ctx.run(() => removeListing(row.id), 'Anunț eliminat.')}>
                 Elimină
               </Button>
             )}
-            <Button
-              size="xs"
-              variant="light"
-              color="grape"
-              leftSection={<IconRocket size={14} />}
-              onClick={() => void ctx.run(() => promoteListing(row.id), row.is_promoted ? 'Promovare oprită.' : 'Anunț promovat.')}
-            >
-              {row.is_promoted ? 'Oprește promovarea' : 'Promovează'}
-            </Button>
+            {!deleted && (
+              <Button
+                size="xs"
+                variant="light"
+                color="grape"
+                leftSection={<IconRocket size={14} />}
+                onClick={() => void ctx.run(() => promoteListing(row.id), row.is_promoted ? 'Promovare oprită.' : 'Anunț promovat.')}
+              >
+                {row.is_promoted ? 'Oprește promovarea' : 'Promovează'}
+              </Button>
+            )}
             <Button size="xs" variant="default" leftSection={<IconEdit size={14} />} onClick={() => ctx.openEdit(row)}>
               Editează
             </Button>
-            <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={() => ctx.confirmDelete(row)}>
-              Șterge
-            </Button>
+            {deleted ? (
+              <>
+                <Button size="xs" variant="light" color="teal" leftSection={<IconArrowBackUp size={14} />} onClick={() => ctx.restore(row)}>
+                  Restaurează
+                </Button>
+                <Button size="xs" variant="subtle" color="red" leftSection={<IconTrashX size={14} />} onClick={() => ctx.confirmDelete(row, true)}>
+                  Șterge definitiv
+                </Button>
+              </>
+            ) : (
+              <Button size="xs" variant="subtle" color="red" leftSection={<IconTrash size={14} />} onClick={() => ctx.confirmDelete(row)}>
+                Șterge
+              </Button>
+            )}
           </Group>
 
           {/* Galerie */}
@@ -169,6 +166,11 @@ export function ListingPreviewDrawer({ id, onClose, ctx }: Props) {
           <Stack gap={6}>
             <Group gap="xs">
               <EnumBadge column="status" value={s(row.status)} size="md" />
+              {deleted && (
+                <Badge color="red" size="md" variant="filled">
+                  Șters {formatDateTime(s(row.deleted_at))}
+                </Badge>
+              )}
               {Boolean(row.is_promoted) && (
                 <Badge color="grape" size="md" leftSection={<IconRocket size={12} />}>
                   Promovat
@@ -205,7 +207,7 @@ export function ListingPreviewDrawer({ id, onClose, ctx }: Props) {
               Categorie:{' '}
               {categoryId ? (
                 <Anchor component={Link} to={routeFor('categories', categoryId)} size="sm">
-                  {category.data ? s(category.data.name) : `#${categoryId}`}
+                  {s(row.category_name) || `#${categoryId}`}
                 </Anchor>
               ) : (
                 '—'
@@ -288,7 +290,7 @@ export function ListingPreviewDrawer({ id, onClose, ctx }: Props) {
                 {' '}
                 · Cumpărător:{' '}
                 <Anchor component={Link} to={routeFor('users', s(row.buyer_id))} size="xs">
-                  #{s(row.buyer_id)}
+                  #{s(row.buyer_id)} {s(row.buyer_name)}
                 </Anchor>
               </>
             ) : null}

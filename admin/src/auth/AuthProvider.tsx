@@ -52,6 +52,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await adminApi.login(email.trim().toLowerCase(), password)
     if (res.user?.role !== 'admin') {
       tokenStore.clear()
+      // Revocăm sesiunea creată pentru contul fără drepturi de administrator.
+      void adminApi.revokeSession(res.access_token, res.refresh_token).catch(() => undefined)
       throw new ApiError(403, 'not_admin', NOT_ADMIN_MESSAGE)
     }
     tokenStore.set(res.access_token, res.refresh_token)

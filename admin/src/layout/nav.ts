@@ -8,6 +8,7 @@ import {
   IconKey,
   IconLayoutDashboard,
   IconListDetails,
+  IconLockQuestion,
   IconMessage,
   IconMessages,
   IconPhoto,
@@ -55,6 +56,7 @@ export const NAV_GROUPS: NavGroup[] = [
       t('favorites', IconHeart),
       t('saved_searches', IconSearch),
       t('refresh_tokens', IconKey),
+      t('password_resets', IconLockQuestion),
     ],
   },
   {

@@ -33,6 +33,7 @@ function confirmMakeAdmin(row: Row, ctx: RowActionContext) {
 }
 
 function UserMenuActions({ row, ctx }: { row: Row; ctx: RowActionContext }) {
+  if (row.deleted_at) return null
   return (
     <>
       {row.status === 'banned' ? (
@@ -57,6 +58,7 @@ function UserMenuActions({ row, ctx }: { row: Row; ctx: RowActionContext }) {
 }
 
 function UserButtons({ row, ctx }: { row: Row; ctx: RowActionContext }) {
+  if (row.deleted_at) return null
   return (
     <>
       {row.status === 'banned' ? (

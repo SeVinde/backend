@@ -23,6 +23,7 @@ const GENERIC: AdminTable[] = [
   'favorites',
   'saved_searches',
   'refresh_tokens',
+  'password_resets',
   'messages',
   'notifications',
   'transactions',

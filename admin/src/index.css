@@ -31,7 +31,7 @@ body {
   vertical-align: middle;
 }
 
-.sv-row-deleted td {
+.sv-row-deleted td:not(.sv-actions) {
   opacity: 0.55;
 }
 

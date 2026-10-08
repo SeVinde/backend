@@ -61,38 +61,69 @@ export interface ListParams {
   sort?: string
   order?: 'asc' | 'desc'
   include_deleted?: boolean
+  only_deleted?: boolean
   [filter: string]: string | number | boolean | undefined
 }
 
-export type ColumnType =
-  | 'string'
-  | 'text'
-  | 'int'
-  | 'float'
-  | 'bool'
-  | 'datetime'
-  | 'json'
-  | (string & {})
+/** Tipurile din `GET /admin/schema` (backend `internal/handlers/admin/registry.go`). */
+export type ColumnType = 'string' | 'text' | 'int' | 'float' | 'bool' | 'datetime' | 'enum' | 'json' | (string & {})
+
+export interface ColumnRelation {
+  /** Tabela țintă (ex. `users`). */
+  table: string
+  /** Câmpul afișat din tabela țintă (ex. `name`). */
+  label_field?: string
+  /** Cheia derivată din rând care conține eticheta (ex. `user_name`). */
+  display_key?: string
+}
 
 export interface SchemaColumn {
   name: string
   type: ColumnType
   editable: boolean
+  label?: string
   enum?: string[]
   nullable?: boolean
+  /** Obligatoriu la creare. */
   required?: boolean
+  sortable?: boolean
+  filterable?: boolean
+  min?: number
+  max?: number
+  /** Câmp virtual care se poate doar scrie (ex. `users.password`). */
+  write_only?: boolean
+  relation?: ColumnRelation
+}
+
+export interface SchemaAction {
+  name: string
+  label: string
+  confirm?: boolean
 }
 
 export interface TableSchema {
   columns: SchemaColumn[]
+  name?: string
+  label?: string
+  primary_key?: string
+  label_field?: string
+  soft_delete?: boolean
+  searchable?: string[]
+  filterable?: string[]
+  extra_fields?: string[]
+  actions?: SchemaAction[]
 }
 
 export interface SchemaResponse {
+  order?: string[]
   tables: Record<string, TableSchema>
 }
 
 export interface TopCategory {
-  category: string | { id: ID; name: string; slug?: string }
+  category_id?: ID
+  /** Numele categoriei rădăcină. */
+  category: string
+  slug?: string
   count: number
 }
 
@@ -103,6 +134,7 @@ export interface OverviewStats {
   listings_active: number
   listings_new_7d: number
   listings_sold: number
+  listings_pending?: number
   conversations_total: number
   messages_total: number
   offers_total: number
@@ -117,8 +149,11 @@ export interface OverviewStats {
   latest_users: Row[]
 }
 
-export type TimeseriesMetric = 'users' | 'listings' | 'messages' | 'offers' | 'transactions'
+export type TimeseriesMetric = 'users' | 'listings' | 'messages' | 'offers' | 'transactions' | 'views'
 
 export interface TimeseriesResponse {
+  metric?: TimeseriesMetric
+  days?: number
+  total?: number
   points: { date: string; value: number }[]
 }

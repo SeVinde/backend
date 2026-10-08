@@ -1,0 +1,14 @@
+# Build context = repository root (backend/Dockerfile). Only admin/ and backend/ sources are needed.
+.git
+**/.DS_Store
+mobile/
+design/
+docs/
+admin/node_modules/
+admin/dist/
+admin/.vite/
+backend/bin/
+backend/data/
+backend/.env
+**/*.db
+**/*.db-journal
