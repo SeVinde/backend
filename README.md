@@ -93,3 +93,20 @@ Alternativ, pornește API-ul cu `PUBLIC_BASE_URL=http://10.0.2.2:8080` (dar atun
 iOS/web). Build-ul debug are ~180 MB (toate ABI-urile + kernel JIT); dacă emulatorul nu are spațiu,
 `flutter build apk --profile --target-platform android-arm64` dă un APK de ~35 MB.
 
+
+## Deploy pe server (162.55.47.131)
+
+API-ul rulează în Docker (Postgres + Go, admin inclus) în `/opt/sevinde`, pe `127.0.0.1:8095`, expus de Caddy
+(containerul `chatapp-caddy-1`, config în `/srv/dialog/src/Caddyfile`, blocul „SEVINDE”) la:
+
+- API: `http://162.55.47.131/api/v1` · Admin: `http://162.55.47.131/admin` · Health: `http://162.55.47.131/healthz`
+- Același bloc Caddy răspunde și pentru `sevinde.krakiun.com` / `sevinde-api.krakiun.com` dacă se adaugă DNS-ul în Cloudflare.
+
+Redeploy după modificări (rsync + rebuild, ~3 minute):
+
+```bash
+./deploy/deploy.sh root@162.55.47.131
+```
+
+Configurația de producție stă în `/opt/sevinde/.env.prod` pe server (vezi [`deploy/env.prod.example`](deploy/env.prod.example)).
+Aplicația mobilă se conectează la server cu `--dart-define=API_BASE_URL=http://162.55.47.131`.
