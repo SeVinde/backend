@@ -25,6 +25,7 @@ import (
 	"sevinde/internal/handlers/notifications"
 	"sevinde/internal/handlers/pages"
 	"sevinde/internal/handlers/searches"
+	"sevinde/internal/handlers/source"
 	"sevinde/internal/handlers/users"
 	"sevinde/internal/httpx"
 	"sevinde/internal/serialize"
@@ -70,6 +71,9 @@ func New(deps Deps) *gin.Engine {
 	}
 
 	api := r.Group("/api/v1")
+	// AGPL-3.0 secțiunea 13: fiecare răspuns API indică codul sursă (vezi NOTICE).
+	api.Use(source.Header())
+	source.Register(api, deps)
 	authh.Register(api, deps)
 	admin.Register(api, deps)
 	categories.Register(api, deps)
@@ -105,7 +109,7 @@ func corsConfig(origins []string) cors.Config {
 	cfg := cors.Config{
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Requested-With"},
-		ExposeHeaders:    []string{"Content-Length", "Retry-After"},
+		ExposeHeaders:    []string{"Content-Length", "Retry-After", source.HeaderName},
 		MaxAge:           12 * time.Hour,
 		AllowCredentials: false,
 	}

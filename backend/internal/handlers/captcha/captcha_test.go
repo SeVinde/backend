@@ -35,7 +35,7 @@ func TestCaptchaPage(t *testing.T) {
 		t.Fatalf("status %d %s", w.Code, w.Header().Get("Content-Type"))
 	}
 	body := w.Body.String()
-	for _, want := range []string{"Confirmă că nu ești robot", captcha.TestSiteKey, "window.Captcha.postMessage", `id="token"`, "#0B7A55", "render=explicit"} {
+	for _, want := range []string{"Confirmă că nu ești robot", captcha.TestSiteKey, "window.Captcha.postMessage", `id="token"`, "#0B7A55", "render=explicit", "Bazat pe SeVinde", `href="https://github.com/SeVinde"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page missing %q", want)
 		}

@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"sevinde/internal/app"
+	"sevinde/internal/handlers/source"
 )
 
 // Register mounts the captcha routes on api (/api/v1).
@@ -54,6 +55,8 @@ var pageTmpl = template.Must(template.New("captcha").Parse(`<!doctype html>
   #status { margin-top:14px; font-size:14px; color:var(--acc); font-weight:600; min-height:20px; }
   #token { margin-top:10px; font-family:"Geist Mono", ui-monospace, monospace; font-size:10px; color:var(--mute);
     word-break:break-all; max-height:60px; overflow:hidden; }
+  .src { margin-top:16px; font-size:11px; color:var(--mute); }
+  .src a { color:var(--mute); }
 </style>
 </head>
 <body>
@@ -64,6 +67,8 @@ var pageTmpl = template.Must(template.New("captcha").Parse(`<!doctype html>
   <div id="widget"></div>
   <div id="status"></div>
   <div id="token"></div>
+  <div class="src"><a href="{{.ProjectURL}}">Bazat pe SeVinde</a> ·
+    <a href="{{.SourceURL}}">cod sursă (AGPL-3.0)</a></div>
 </div></div>
 <script>
   function onToken(token) {
@@ -87,5 +92,7 @@ var pageTmpl = template.Must(template.New("captcha").Parse(`<!doctype html>
 func (h *handler) page(c *gin.Context) {
 	c.Header("Content-Type", "text/html; charset=utf-8")
 	c.Status(http.StatusOK)
-	_ = pageTmpl.Execute(c.Writer, struct{ SiteKey string }{h.deps.Cfg.RecaptchaSiteKey})
+	_ = pageTmpl.Execute(c.Writer, struct{ SiteKey, ProjectURL, SourceURL string }{
+		h.deps.Cfg.RecaptchaSiteKey, source.ProjectURL, source.BackendRepo,
+	})
 }
