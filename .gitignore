@@ -6,8 +6,9 @@ backend/.env
 *.db-journal
 # Node
 node_modules/
-admin/dist/
 .vite/
+# Panoul admin e un repo separat (github.com/SeVinde/admin), clonat local în admin/
+admin/
 # Aplicația mobilă e un repo separat (github.com/SeVinde/mobile), clonat local în mobile/
 mobile/
 # OS/editors

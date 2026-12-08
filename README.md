@@ -2,15 +2,24 @@
 
 [![CI](https://github.com/SeVinde/backend/actions/workflows/ci.yml/badge.svg)](https://github.com/SeVinde/backend/actions/workflows/ci.yml)
 
-Aplicație de anunțuri gratuite (tip OLX) pentru România: API în Go și panou de administrare
-React/Mantine. Aplicația mobilă Flutter e în [SeVinde/mobile](https://github.com/SeVinde/mobile). Publicarea unui anunț este gratuită, dar protejată de Google reCAPTCHA.
+Aplicație de anunțuri gratuite (tip OLX) pentru România – API-ul în Go. Panoul de administrare React/Mantine e în
+[SeVinde/admin](https://github.com/SeVinde/admin), aplicația mobilă Flutter în [SeVinde/mobile](https://github.com/SeVinde/mobile). Publicarea unui anunț este gratuită, dar protejată de Google reCAPTCHA.
 
 | Componentă | Director | Tehnologii |
 |---|---|---|
 | API | [`backend/`](backend/) | Go 1.24, Gin, GORM (SQLite implicit, PostgreSQL în Docker) |
-| Admin | [`admin/`](admin/) | React 18, TypeScript, Vite, Mantine 7 |
+| Admin | `admin/` ← [SeVinde/admin](https://github.com/SeVinde/admin) | React 18, TypeScript, Vite, Mantine 7 |
+| Mobil | `mobile/` ← [SeVinde/mobile](https://github.com/SeVinde/mobile) | Flutter 3, Riverpod, go_router, flutter_map |
 
 ## Pornire rapidă (local, fără Docker)
+
+Adminul și aplicația mobilă se clonează în folderul acestui repo (ambele foldere sunt ignorate de git):
+
+```bash
+git clone https://github.com/SeVinde/backend.git SeVinde && cd SeVinde
+git clone https://github.com/SeVinde/admin.git admin
+git clone https://github.com/SeVinde/mobile.git mobile
+```
 
 ```bash
 # 1. API (SQLite, port 8080) + date demo
@@ -20,13 +29,9 @@ cd backend && cp .env.example .env && make seed && make run
 cd admin && npm install && npm run dev
 ```
 
-Aplicația mobilă se clonează în `mobile/` (ignorat de acest repo) și se pornește după README-ul ei:
+Aplicația mobilă se pornește după [README-ul ei](https://github.com/SeVinde/mobile#readme).
 
-```bash
-git clone git@github.com:SeVinde/mobile.git mobile
-```
-
-## Pornire cu Docker (PostgreSQL + API + admin servit la /admin)
+## Pornire cu Docker (PostgreSQL + API + admin servit la /admin; necesită `admin/` clonat)
 
 ```bash
 docker compose up --build
@@ -63,14 +68,13 @@ API: http://localhost:8080/api/v1 · Admin: http://localhost:8080/admin · Healt
 
 ## CI (GitHub Actions)
 
-`.github/workflows/ci.yml` rulează la push (main/master) și la pull request, doar pentru componentele
-modificate (`dorny/paths-filter`; `workflow_dispatch` rulează tot):
+`.github/workflows/ci.yml` rulează la push (main/master) și la pull request, doar pentru părțile
+modificate (`dorny/paths-filter`; `workflow_dispatch` rulează tot). Adminul are CI-ul lui în SeVinde/admin.
 
 | Job | Pași |
 |---|---|
 | `backend` | Go 1.24 (`GOTOOLCHAIN=local`), `gofmt -l` gol, `go vet`, `go test -race`, `go build` |
-| `admin` | Node 22, `npm ci`, lint, test, build → artefact `admin-dist` |
-| `docker` | `docker build -f backend/Dockerfile .` (fără push, cache GHA) |
+| `docker` | clonează SeVinde/admin în `admin/`, apoi `docker build -f backend/Dockerfile .` (fără push, cache GHA) |
 | `summary` | tabel cu rezultatele în rezumatul rulării; eșuează dacă vreun job a eșuat |
 
 Local, sintaxa workflow-ului se verifică cu `actionlint` (`brew install actionlint`).
@@ -98,7 +102,7 @@ API-ul rulează în Docker (Postgres + Go, admin inclus) în `/opt/sevinde`, pe 
 - API: `http://162.55.47.131/api/v1` · Admin: `http://162.55.47.131/admin` · Health: `http://162.55.47.131/healthz`
 - Același bloc Caddy răspunde și pentru `sevinde.krakiun.com` / `sevinde-api.krakiun.com` dacă se adaugă DNS-ul în Cloudflare.
 
-Redeploy după modificări (rsync + rebuild, ~3 minute):
+Redeploy după modificări (rsync al folderului local, cu `admin/` inclus, + rebuild, ~3 minute):
 
 ```bash
 ./deploy/deploy.sh root@162.55.47.131

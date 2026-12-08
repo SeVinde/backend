@@ -1,5 +1,5 @@
-# SeVinde – comenzi de la rădăcina repo-ului (backend Go, admin React).
-# Ținte detaliate: backend/Makefile, admin/package.json. Aplicația mobilă: github.com/SeVinde/mobile.
+# SeVinde – comenzi de la rădăcina repo-ului backend. Țintele *-admin au nevoie de github.com/SeVinde/admin
+# clonat în admin/. Ținte detaliate: backend/Makefile, admin/package.json. Aplicația mobilă: github.com/SeVinde/mobile.
 
 export GOTOOLCHAIN ?= local
 GO      ?= go

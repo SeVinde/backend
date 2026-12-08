@@ -1,4 +1,4 @@
-# Build context = repository root (backend/Dockerfile). Only admin/ and backend/ sources are needed.
+# Build context = repository root (backend/Dockerfile). Only admin/ (clonat din SeVinde/admin) and backend/ sources are needed.
 .git
 **/.DS_Store
 mobile/

@@ -5,14 +5,12 @@ on:
     branches: [main, master]
     paths:
       - "backend/**"
-      - "admin/**"
       - ".dockerignore"
       - "docker-compose.yml"
       - ".github/workflows/ci.yml"
   pull_request:
     paths:
       - "backend/**"
-      - "admin/**"
       - ".dockerignore"
       - "docker-compose.yml"
       - ".github/workflows/ci.yml"
@@ -26,7 +24,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Detects which parts of the monorepo changed, so each job runs only when needed.
+  # Detects which parts of the repo changed, so each job runs only when needed.
   # Manual runs (workflow_dispatch) run everything.
   changes:
     name: Detect changes
@@ -36,7 +34,6 @@ jobs:
       pull-requests: read
     outputs:
       backend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.backend == 'true' }}
-      admin: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.admin == 'true' }}
       docker: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.docker == 'true' }}
     steps:
       - uses: actions/checkout@v4
@@ -49,13 +46,9 @@ jobs:
             backend:
               - *ci
               - "backend/**"
-            admin:
-              - *ci
-              - "admin/**"
             docker:
               - *ci
               - "backend/**"
-              - "admin/**"
               - ".dockerignore"
               - "docker-compose.yml"
 
@@ -92,37 +85,6 @@ jobs:
       - name: go build
         run: go build ./...
 
-  admin:
-    name: Admin (React)
-    needs: changes
-    if: needs.changes.outputs.admin == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: admin
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: admin/package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - name: Lint
-        run: npm run lint
-      - name: Test
-        run: npm test
-      - name: Build
-        run: npm run build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: admin-dist
-          path: admin/dist
-          if-no-files-found: error
-          retention-days: 7
-
-
   docker:
     name: Docker image
     needs: changes
@@ -131,6 +93,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      # Imaginea include panoul admin, care stă în repo-ul SeVinde/admin.
+      - uses: actions/checkout@v4
+        with:
+          repository: SeVinde/admin
+          path: admin
       - uses: docker/setup-buildx-action@v3
       - name: Build (no push)
         uses: docker/build-push-action@v6
@@ -147,14 +114,13 @@ jobs:
   summary:
     name: CI summary
     if: always()
-    needs: [changes, backend, admin, docker]
+    needs: [changes, backend, docker]
     runs-on: ubuntu-latest
     steps:
       - name: Summarize results
         env:
           CHANGES: ${{ needs.changes.result }}
           BACKEND: ${{ needs.backend.result }}
-          ADMIN: ${{ needs.admin.result }}
           DOCKER: ${{ needs.docker.result }}
         run: |
           {
@@ -164,10 +130,9 @@ jobs:
             echo "|---|---|"
             echo "| changes | $CHANGES |"
             echo "| backend | $BACKEND |"
-            echo "| admin | $ADMIN |"
             echo "| docker | $DOCKER |"
           } >> "$GITHUB_STEP_SUMMARY"
-          for r in "$CHANGES" "$BACKEND" "$ADMIN" "$DOCKER"; do
+          for r in "$CHANGES" "$BACKEND" "$DOCKER"; do
             if [ "$r" = "failure" ] || [ "$r" = "cancelled" ]; then
               echo "::error::At least one job did not succeed ($r)"
               exit 1
