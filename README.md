@@ -23,7 +23,7 @@ Platforma: **[sevinde.app](https://sevinde.app)**
 flowchart LR
     mobile["Aplicația mobilă<br/>Flutter · SeVinde/mobile"]
     admin["Panoul admin<br/>React · SeVinde/admin"]
-    caddy["Caddy<br/>(producție)"]
+    caddy["Cloudflare + nginx<br/>(producție)"]
     api["API Go<br/>Gin · /api/v1"]
     db[("SQLite (local)<br/>PostgreSQL (Docker)")]
     uploads[["uploads/<br/>imagini anunțuri"]]
@@ -37,7 +37,7 @@ flowchart LR
     api -.->|verificare token| recaptcha
 ```
 
-Local, aplicația mobilă și adminul (Vite, proxy) vorbesc direct cu API-ul pe `:8080`; în producție, Caddy face
+Local, aplicația mobilă și adminul (Vite, proxy) vorbesc direct cu API-ul pe `:8080`; în producție, Cloudflare și nginx fac
 reverse proxy spre containerul API, care servește și build-ul adminului la `/admin`.
 
 ## Funcționalități
@@ -151,7 +151,7 @@ backend/
     serialize/ httpx/       formatul JSON al răspunsurilor și al erorilor
     testutil/               server de test (SQLite în memorie)
   Dockerfile                imaginea API + admin
-deploy/                     deploy.sh, Caddyfile.sevinde, env.prod.example
+deploy/                     deploy.sh, nginx-sevinde.conf, env.prod.example
 docker-compose.yml          PostgreSQL + API (+ docker-compose.prod.yml pentru server)
 ```
 
@@ -199,29 +199,41 @@ Alternativ, pornește API-ul cu `PUBLIC_BASE_URL=http://10.0.2.2:8080` (dar atun
 iOS/web).
 
 
-### Deploy pe server (162.55.47.131)
+### Deploy pe server (sevinde.krakiun.com → 2.31.67.153)
 
-API-ul rulează în Docker (Postgres + Go, admin inclus) în `/opt/sevinde`, pe `127.0.0.1:8095`, expus de Caddy
-(containerul `chatapp-caddy-1`, config în `/srv/dialog/src/Caddyfile`, blocul „SEVINDE”) la:
+Producția: **https://sevinde.krakiun.com** — API `https://sevinde.krakiun.com/api/v1`, admin
+`https://sevinde.krakiun.com/admin`, health `https://sevinde.krakiun.com/healthz`.
 
-- API: `http://162.55.47.131/api/v1` · Admin: `http://162.55.47.131/admin` · Health: `http://162.55.47.131/healthz`
-- Același bloc Caddy răspunde și pentru `sevinde.krakiun.com` / `sevinde-api.krakiun.com` dacă se adaugă DNS-ul în Cloudflare.
+- Domeniul trece prin proxy-ul Cloudflare (firewall-ul serverului acceptă 80/443 doar de la Cloudflare).
+- nginx (`/etc/nginx/sites-available/sevinde.conf`, copie în [`deploy/nginx-sevinde.conf`](deploy/nginx-sevinde.conf))
+  face proxy spre API pe `127.0.0.1:8095`; certificat de origine self-signed în `/etc/ssl/sevinde/` (Cloudflare SSL „Full”).
+- Docker Compose (proiect `sevinde`: Postgres + API cu adminul inclus) în `/opt/sevinde`, clonă a acestui repo, cu
+  `SeVinde/admin` clonat în `/opt/sevinde/admin`. Configurația: `/opt/sevinde/.env.prod` (vezi
+  [`deploy/env.prod.example`](deploy/env.prod.example)).
 
-Redeploy după modificări (rsync al folderului local, cu `admin/` inclus, + rebuild, ~3 minute):
+Redeploy după un push pe `main` (git pull pe server pentru backend + admin, rebuild, ~3 minute):
 
 ```bash
-./deploy/deploy.sh root@162.55.47.131
+./deploy/deploy.sh
 ```
 
-Configurația de producție stă în `/opt/sevinde/.env.prod` pe server (vezi [`deploy/env.prod.example`](deploy/env.prod.example)).
-Aplicația mobilă se conectează la server cu `--dart-define=API_BASE_URL=http://162.55.47.131` (APK-urile construite
-automat în [mobile](https://github.com/SeVinde/mobile/releases/tag/latest) folosesc deja această adresă).
+Prima instalare pe un server nou:
+
+```bash
+git clone https://github.com/SeVinde/backend.git /opt/sevinde
+git clone https://github.com/SeVinde/admin.git /opt/sevinde/admin
+cp /opt/sevinde/deploy/env.prod.example /opt/sevinde/.env.prod   # și completează-l
+cp /opt/sevinde/deploy/nginx-sevinde.conf /etc/nginx/sites-available/sevinde.conf  # + certificat, symlink, reload
+```
+
+Aplicația mobilă și adminul desktop folosesc `https://sevinde.krakiun.com` (APK-urile construite automat în
+[mobile](https://github.com/SeVinde/mobile/releases/tag/latest) folosesc deja această adresă).
 
 ## Ecosistem SeVinde
 
 | Repo | Ce conține |
 |---|---|
-| [SeVinde/backend](https://github.com/SeVinde/backend) | API-ul Go (Gin, GORM, SQLite/PostgreSQL), docker-compose, deploy cu Caddy (acest repo) |
+| [SeVinde/backend](https://github.com/SeVinde/backend) | API-ul Go (Gin, GORM, SQLite/PostgreSQL), docker-compose, deploy (acest repo) |
 | [SeVinde/admin](https://github.com/SeVinde/admin) | Panoul de administrare (React, TypeScript, Mantine), servit de API la `/admin` |
 | [SeVinde/mobile](https://github.com/SeVinde/mobile) | Aplicația mobilă Flutter pentru Android și iOS |
 
