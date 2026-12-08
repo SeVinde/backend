@@ -118,7 +118,7 @@ SeVinde este software liber, publicat sub [GNU Affero General Public License v3.
 (`AGPL-3.0-only`), cu termeni suplimentari conform secțiunii 7(b) — vezi [NOTICE](NOTICE):
 
 - **Atribuire.** Copiile și versiunile modificate păstrează în codul sursă și în documentație mențiunea
-  „Bazat pe SeVinde — https://github.com/SeVinde”, inclusiv linkul.
+  „Bazat pe SeVinde — [https://sevinde.app](https://sevinde.app)”, inclusiv linkul.
 - **Atribuire în interfață.** Orice versiune cu interfață pentru utilizatori (inclusiv folosită de la
   distanță, prin rețea) afișează mențiunea, cu link funcțional, într-un loc ușor accesibil (ecran „Despre”,
   pagină de informații legale sau subsol).
@@ -133,4 +133,4 @@ spre codul sursă: [backend](https://github.com/SeVinde/backend), [admin](https:
 `X-Source-Code: https://github.com/SeVinde/backend`. Dacă rulezi o versiune modificată, actualizează
 linkurile din `backend/internal/handlers/source` spre codul tău.
 
-**Bazat pe SeVinde — [https://github.com/SeVinde](https://github.com/SeVinde)**
+**Bazat pe SeVinde — [https://sevinde.app](https://sevinde.app)**

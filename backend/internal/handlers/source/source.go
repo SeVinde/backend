@@ -16,8 +16,8 @@ import (
 const (
 	// License is the SPDX identifier of the project license.
 	License = "AGPL-3.0-only"
-	// ProjectURL is the link required by the attribution notice.
-	ProjectURL = "https://github.com/SeVinde"
+	// ProjectURL is the SeVinde platform, the link required by the attribution notice.
+	ProjectURL = "https://sevinde.app"
 	// Attribution is the notice that must be preserved (NOTICE, term 1).
 	Attribution = "Based on SeVinde — " + ProjectURL
 	// AttributionRO is the Romanian form of the attribution notice.

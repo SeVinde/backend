@@ -15,9 +15,12 @@ func TestSource(t *testing.T) {
 	}
 	m := testutil.Decode(t, w)
 	if m["license"] != "AGPL-3.0-only" ||
-		m["attribution"] != "Based on SeVinde — https://github.com/SeVinde" ||
-		m["attribution_ro"] != "Bazat pe SeVinde — https://github.com/SeVinde" {
+		m["attribution"] != "Based on SeVinde — https://sevinde.app" ||
+		m["attribution_ro"] != "Bazat pe SeVinde — https://sevinde.app" {
 		t.Fatalf("source body: %v", m)
+	}
+	if m["project_url"] != "https://sevinde.app" {
+		t.Fatalf("project_url: %v", m["project_url"])
 	}
 	src, _ := m["source"].(map[string]any)
 	if src["backend"] != "https://github.com/SeVinde/backend" ||
