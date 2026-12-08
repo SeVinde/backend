@@ -8,7 +8,7 @@ backend/.env
 node_modules/
 admin/dist/
 .vite/
-# Aplicația mobilă e un repo separat (github.com/SeVinde/sevinde-mobile), clonat local în mobile/
+# Aplicația mobilă e un repo separat (github.com/SeVinde/mobile), clonat local în mobile/
 mobile/
 # OS/editors
 .DS_Store

@@ -1,9 +1,9 @@
 # SeVinde
 
-[![CI](https://github.com/SeVinde/sevinde-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/SeVinde/sevinde-backend/actions/workflows/ci.yml)
+[![CI](https://github.com/SeVinde/backend/actions/workflows/ci.yml/badge.svg)](https://github.com/SeVinde/backend/actions/workflows/ci.yml)
 
 Aplicație de anunțuri gratuite (tip OLX) pentru România: API în Go și panou de administrare
-React/Mantine. Aplicația mobilă Flutter e în [SeVinde/sevinde-mobile](https://github.com/SeVinde/sevinde-mobile). Publicarea unui anunț este gratuită, dar protejată de Google reCAPTCHA.
+React/Mantine. Aplicația mobilă Flutter e în [SeVinde/mobile](https://github.com/SeVinde/mobile). Publicarea unui anunț este gratuită, dar protejată de Google reCAPTCHA.
 
 | Componentă | Director | Tehnologii |
 |---|---|---|
@@ -23,7 +23,7 @@ cd admin && npm install && npm run dev
 Aplicația mobilă se clonează în `mobile/` (ignorat de acest repo) și se pornește după README-ul ei:
 
 ```bash
-git clone git@github.com:SeVinde/sevinde-mobile.git mobile
+git clone git@github.com:SeVinde/mobile.git mobile
 ```
 
 ## Pornire cu Docker (PostgreSQL + API + admin servit la /admin)
@@ -83,7 +83,7 @@ doar cu `10.0.2.2`. Varianta simplă: redirecționează portul și folosește `l
 
 ```bash
 adb reverse tcp:8080 tcp:8080
-# apoi, în sevinde-mobile: flutter run --dart-define=API_BASE_URL=http://localhost:8080
+# apoi, în repo-ul mobile: flutter run --dart-define=API_BASE_URL=http://localhost:8080
 ```
 
 Alternativ, pornește API-ul cu `PUBLIC_BASE_URL=http://10.0.2.2:8080` (dar atunci pozele nu mai merg pe
@@ -106,4 +106,4 @@ Redeploy după modificări (rsync + rebuild, ~3 minute):
 
 Configurația de producție stă în `/opt/sevinde/.env.prod` pe server (vezi [`deploy/env.prod.example`](deploy/env.prod.example)).
 Aplicația mobilă se conectează la server cu `--dart-define=API_BASE_URL=http://162.55.47.131` (APK-urile construite
-automat în [sevinde-mobile](https://github.com/SeVinde/sevinde-mobile/releases/tag/latest) folosesc deja această adresă).
+automat în [mobile](https://github.com/SeVinde/mobile/releases/tag/latest) folosesc deja această adresă).
