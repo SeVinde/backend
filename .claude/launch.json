@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "backend",
+      "runtimeExecutable": "make",
+      "runtimeArgs": ["dev-backend"],
+      "port": 8080
+    },
+    {
+      "name": "admin",
+      "runtimeExecutable": "make",
+      "runtimeArgs": ["dev-admin"],
+      "port": 5173
+    }
+  ]
+}
