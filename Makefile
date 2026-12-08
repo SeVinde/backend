@@ -1,18 +1,17 @@
-# SeVinde – comenzi de la rădăcina monorepo-ului (backend Go, admin React, mobil Flutter).
-# Ținte detaliate: backend/Makefile, admin/package.json, mobile/README.md.
+# SeVinde – comenzi de la rădăcina repo-ului (backend Go, admin React).
+# Ținte detaliate: backend/Makefile, admin/package.json. Aplicația mobilă: github.com/SeVinde/sevinde-mobile.
 
 export GOTOOLCHAIN ?= local
 GO      ?= go
 NPM     ?= npm
-FLUTTER ?= flutter
 
-.PHONY: help test test-backend test-admin test-mobile lint build build-backend build-admin build-mobile \
+.PHONY: help test test-backend test-admin lint build build-backend build-admin \
         dev-backend dev-admin seed docker-up docker-down ci
 
 help: ## Listează țintele disponibile
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*## "}{printf "  %-14s %s\n", $$1, $$2}'
 
-test: test-backend test-admin test-mobile ## Rulează testele pentru toate cele trei componente
+test: test-backend test-admin ## Rulează testele (backend + admin)
 
 test-backend: ## go test -race ./... (backend)
 	cd backend && $(GO) test -race ./...
@@ -20,24 +19,17 @@ test-backend: ## go test -race ./... (backend)
 test-admin: admin/node_modules ## vitest (admin)
 	cd admin && $(NPM) test
 
-test-mobile: ## flutter test (mobil)
-	cd mobile && $(FLUTTER) test
-
-lint: admin/node_modules ## gofmt + go vet, eslint, flutter analyze (ca în CI)
+lint: admin/node_modules ## gofmt + go vet, eslint (ca în CI)
 	$(MAKE) -C backend lint
 	cd admin && $(NPM) run lint
-	cd mobile && $(FLUTTER) analyze --fatal-infos
 
-build: build-backend build-admin build-mobile ## Construiește API-ul, admin-ul și APK-ul debug
+build: build-backend build-admin ## Construiește API-ul și admin-ul
 
 build-backend: ## Binarele server + seed în backend/bin
 	$(MAKE) -C backend build
 
 build-admin: admin/node_modules ## admin/dist
 	cd admin && $(NPM) run build
-
-build-mobile: ## APK debug în mobile/build/app/outputs/flutter-apk
-	cd mobile && $(FLUTTER) build apk --debug
 
 dev-backend: ## API pe :8080 (SQLite), cu backend/.env
 	@test -f backend/.env || cp backend/.env.example backend/.env

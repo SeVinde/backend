@@ -1,7 +1,7 @@
 # SeVinde – backend (Go)
 
 API REST `/api/v1` pentru aplicația de anunțuri SeVinde. Go 1.24, Gin, GORM, SQLite pur Go
-(fără CGO, implicit) sau Postgres. Specificația comună: [`../docs/SPEC.md`](../docs/SPEC.md).
+(fără CGO, implicit) sau Postgres.
 
 ## Pornire rapidă
 

@@ -2,8 +2,6 @@
 .git
 **/.DS_Store
 mobile/
-design/
-docs/
 admin/node_modules/
 admin/dist/
 admin/.vite/

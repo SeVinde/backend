@@ -1,6 +1,6 @@
 # SeVinde – panou de administrare
 
-React 18 + TypeScript + Vite + Mantine 7. Contractul API este în `../docs/SPEC.md` (§3.2, §6).
+React 18 + TypeScript + Vite + Mantine 7.
 
 ## Comenzi
 

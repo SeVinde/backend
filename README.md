@@ -1,18 +1,14 @@
 # SeVinde
 
-[![CI](https://github.com/OWNER/SeVinde/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/SeVinde/actions/workflows/ci.yml)
-<!-- Înlocuiește OWNER cu utilizatorul/organizația GitHub după ce adaugi remote-ul. -->
+[![CI](https://github.com/SeVinde/sevinde-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/SeVinde/sevinde-backend/actions/workflows/ci.yml)
 
-Aplicație de anunțuri gratuite (tip OLX) pentru România: backend Go, aplicație mobilă Flutter și panou
-de administrare React/Mantine. Publicarea unui anunț este gratuită, dar protejată de Google reCAPTCHA.
+Aplicație de anunțuri gratuite (tip OLX) pentru România: API în Go și panou de administrare
+React/Mantine. Aplicația mobilă Flutter e în [SeVinde/sevinde-mobile](https://github.com/SeVinde/sevinde-mobile). Publicarea unui anunț este gratuită, dar protejată de Google reCAPTCHA.
 
 | Componentă | Director | Tehnologii |
 |---|---|---|
 | API | [`backend/`](backend/) | Go 1.24, Gin, GORM (SQLite implicit, PostgreSQL în Docker) |
-| Mobil | [`mobile/`](mobile/) | Flutter 3, Riverpod, go_router, flutter_map |
 | Admin | [`admin/`](admin/) | React 18, TypeScript, Vite, Mantine 7 |
-| Spec | [`docs/SPEC.md`](docs/SPEC.md) | model de date, API, ecrane, design tokens |
-| Design | [`design/`](design/) | prototipul „Runda 3: verde, modernizat” |
 
 ## Pornire rapidă (local, fără Docker)
 
@@ -22,10 +18,12 @@ cd backend && cp .env.example .env && make seed && make run
 
 # 2. Admin (http://localhost:5173/admin, proxy către :8080)
 cd admin && npm install && npm run dev
+```
 
-# 3. Mobil (simulator iOS / emulator Android)
-cd mobile && flutter pub get && flutter run --dart-define=API_BASE_URL=http://localhost:8080
-#   Android emulator: --dart-define=API_BASE_URL=http://10.0.2.2:8080
+Aplicația mobilă se clonează în `mobile/` (ignorat de acest repo) și se pornește după README-ul ei:
+
+```bash
+git clone git@github.com:SeVinde/sevinde-mobile.git mobile
 ```
 
 ## Pornire cu Docker (PostgreSQL + API + admin servit la /admin)
@@ -53,9 +51,9 @@ API: http://localhost:8080/api/v1 · Admin: http://localhost:8080/admin · Healt
 
 | Țintă | Ce face |
 |---|---|
-| `make test` | `go test -race ./...` + `vitest` (admin) + `flutter test` |
-| `make lint` | `gofmt -l` + `go vet`, `eslint`, `flutter analyze --fatal-infos` |
-| `make build` | binarele Go (`backend/bin`), `admin/dist`, APK debug |
+| `make test` | `go test -race ./...` + `vitest` (admin) |
+| `make lint` | `gofmt -l` + `go vet`, `eslint` |
+| `make build` | binarele Go (`backend/bin`), `admin/dist` |
 | `make dev-backend` / `make dev-admin` | API pe :8080 / Vite pe :5173 |
 | `make seed` | date demo în baza locală |
 | `make docker-up` | `docker compose up --build` |
@@ -72,7 +70,6 @@ modificate (`dorny/paths-filter`; `workflow_dispatch` rulează tot):
 |---|---|
 | `backend` | Go 1.24 (`GOTOOLCHAIN=local`), `gofmt -l` gol, `go vet`, `go test -race`, `go build` |
 | `admin` | Node 22, `npm ci`, lint, test, build → artefact `admin-dist` |
-| `mobile` | Flutter stable + Java 17, `pub get`, `analyze --fatal-infos`, `test`, `build apk --debug` → artefact `sevinde-debug-apk` |
 | `docker` | `docker build -f backend/Dockerfile .` (fără push, cache GHA) |
 | `summary` | tabel cu rezultatele în rezumatul rulării; eșuează dacă vreun job a eșuat |
 
@@ -86,12 +83,11 @@ doar cu `10.0.2.2`. Varianta simplă: redirecționează portul și folosește `l
 
 ```bash
 adb reverse tcp:8080 tcp:8080
-cd mobile && flutter run --dart-define=API_BASE_URL=http://localhost:8080
+# apoi, în sevinde-mobile: flutter run --dart-define=API_BASE_URL=http://localhost:8080
 ```
 
 Alternativ, pornește API-ul cu `PUBLIC_BASE_URL=http://10.0.2.2:8080` (dar atunci pozele nu mai merg pe
-iOS/web). Build-ul debug are ~180 MB (toate ABI-urile + kernel JIT); dacă emulatorul nu are spațiu,
-`flutter build apk --profile --target-platform android-arm64` dă un APK de ~35 MB.
+iOS/web).
 
 
 ## Deploy pe server (162.55.47.131)
@@ -109,4 +105,5 @@ Redeploy după modificări (rsync + rebuild, ~3 minute):
 ```
 
 Configurația de producție stă în `/opt/sevinde/.env.prod` pe server (vezi [`deploy/env.prod.example`](deploy/env.prod.example)).
-Aplicația mobilă se conectează la server cu `--dart-define=API_BASE_URL=http://162.55.47.131`.
+Aplicația mobilă se conectează la server cu `--dart-define=API_BASE_URL=http://162.55.47.131` (APK-urile construite
+automat în [sevinde-mobile](https://github.com/SeVinde/sevinde-mobile/releases/tag/latest) folosesc deja această adresă).

@@ -8,16 +8,8 @@ backend/.env
 node_modules/
 admin/dist/
 .vite/
-# Flutter
-mobile/.dart_tool/
-mobile/build/
-mobile/.flutter-plugins*
-mobile/.packages
-mobile/ios/Pods/
-mobile/ios/.symlinks/
-mobile/android/.gradle/
-mobile/android/local.properties
-mobile/**/*.iml
+# Aplicația mobilă e un repo separat (github.com/SeVinde/sevinde-mobile), clonat local în mobile/
+mobile/
 # OS/editors
 .DS_Store
 .idea/
